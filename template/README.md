@@ -21,9 +21,9 @@ To use it in IntelliJ IDEA, open this folder and let it import the Gradle projec
 
 What it shows:
 
-- `ExampleMod` — the entry point: a key binding (O), an outline around the block you look at (`onRenderWorld` with
-  `WorldRender`), a client-side `/example` command (`onSendChat`) that reads a private game field directly, and options
-  on the Panel.
+- `ExampleMod` — the entry point: typed events registered in its constructor (`Events.on`), a key binding (O), an
+  orange outline on the block you look at (the `BlockHighlight` draw description), a client-side `/example` command
+  (`ChatSend`, cancelled) that reads a private game field directly, and options on the Panel.
 - `FpsElement` — an element on the HUD grid (Right Shift to place it; new elements start turned off).
 - `ExampleScreen` — a settings screen written like any `GuiScreen`, opened from the mod list's *Configure* button.
 - `mixin/GuiIngameMixin` — a mixin that hides the crosshair while a screen is open, listed in

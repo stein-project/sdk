@@ -509,14 +509,10 @@ public final class MyMod implements SteinMod {
     private final ModContext ctx = ModContext.of(this);
     private final ModConfig<Config> config = ctx.config(Config.class);   // config/mymod.json
 
-    @Override
-    public void afterStartGame() {
-        ctx.log().info("enabled: " + config.get().enabled);
-    }
-
-    @Override
-    public void onShutdown() {
-        config.save();   // or config.saveSoon() on every change; onShutdown catches the last second
+    public MyMod() {
+        Events.on(GameStarted.class, e -> ctx.log().info("enabled: " + config.get().enabled));
+        // or config.saveSoon() on every change; GameStopping catches the last second
+        Events.on(GameStopping.class, e -> config.save());
     }
 }
 ```
