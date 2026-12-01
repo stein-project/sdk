@@ -7,6 +7,8 @@
 
 package dev.xavier.stein.sdk;
 
+import org.objectweb.asm.commons.Remapper;
+
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -53,7 +55,14 @@ import javax.tools.ToolProvider;
  *   java -jar stein-sdk.jar classpath [project]      the jars for the IDE (with the project's "access")
  *   java -jar stein-sdk.jar pack      &lt;classes&gt; &lt;resources&gt; &lt;out.steinmod&gt;
  *                                                    translates, checks and packs compiled classes
+ *   java -jar stein-sdk.jar runtime   --natives &lt;dir&gt; [--install folder | --mc folder] [--bridge jar]
+ *                                     [--loader jar]... [--game-properties file]
+ *                                                    how to start the installed game (runClient)
+ *   java -jar stein-sdk.jar sources   [--force]      the game decompiled, for reading in the IDE
  * </pre>
+ *
+ * <p>{@code build} and {@code classpath} take {@code --core-only}: the Loader core without the
+ * Loader API, for a mod made of mixins only.
  *
  * <p>The build is the compile followed by the pack. Separately, they serve the Gradle plugin
  * (gradle-plugin): Gradle compiles with the classpath that {@code classpath} prints, and {@code
@@ -90,9 +99,13 @@ public final class Sdk {
     private final Path home;
     private final Path mc;
 
-    private Sdk(Path home, Path mc) {
+    /** Compile against the Loader core only, without the Loader API (--core-only). */
+    private final boolean coreOnly;
+
+    private Sdk(Path home, Path mc, boolean coreOnly) {
         this.home = home;
         this.mc = mc;
+        this.coreOnly = coreOnly;
     }
 
     public static void main(String[] args) {
@@ -105,19 +118,33 @@ public final class Sdk {
                             + ")");
         }
         String cmd = args.length == 0 ? "help" : args[0];
-        Path mcDir = null;
+        Options o = new Options();
         List<Path> paths = new ArrayList<>();
         for (int i = 1; i < args.length; i++) {
-            if (args[i].equals("--mc") && i + 1 < args.length) {
-                mcDir = Paths.get(args[++i]);
-            } else {
-                paths.add(Paths.get(args[i]).toAbsolutePath());
+            String a = args[i];
+            String next = i + 1 < args.length ? args[i + 1] : null;
+            switch (a) {
+                case "--core-only" -> o.coreOnly = true;
+                case "--force" -> o.force = true;
+                case "--mc",
+                        "--install",
+                        "--natives",
+                        "--bridge",
+                        "--loader",
+                        "--game-properties" -> {
+                    if (next == null) {
+                        fail(a + " needs a value");
+                    }
+                    o.set(a, Paths.get(next).toAbsolutePath());
+                    i++;
+                }
+                default -> paths.add(Paths.get(a).toAbsolutePath());
             }
         }
         Path project =
                 paths.isEmpty() ? Paths.get("").toAbsolutePath() : paths.get(paths.size() - 1);
         Path home = resolveHome();
-        Sdk sdk = new Sdk(home, mcDir != null ? mcDir : defaultMinecraft());
+        Sdk sdk = new Sdk(home, o.mc != null ? o.mc : defaultMinecraft(), o.coreOnly);
         try {
             switch (cmd) {
                 case "setup" -> sdk.setup();
@@ -134,12 +161,49 @@ public final class Sdk {
                     int n = sdk.pack(paths.get(0), paths.get(1), paths.get(2));
                     System.out.println("packed " + paths.get(2) + " (" + n + " classes)");
                 }
+                case "runtime" -> {
+                    if (o.natives == null) {
+                        throw new SdkException("usage: runtime --natives <dir> [--mc dir]");
+                    }
+                    GameRuntime.describe(
+                                    o.install,
+                                    o.mc,
+                                    o.natives,
+                                    o.bridge,
+                                    o.loader,
+                                    o.gameProperties)
+                            .forEach(System.out::println);
+                }
+                case "sources" -> sdk.sources(o.force);
                 default -> usage();
             }
         } catch (SdkException e) {
             fail(e.getMessage());
         } catch (IOException | InterruptedException e) {
             fail(e.toString());
+        }
+    }
+
+    /** The command line's options. */
+    private static final class Options {
+        boolean coreOnly;
+        boolean force;
+        Path mc;
+        Path install;
+        Path natives;
+        Path bridge;
+        Path gameProperties;
+        final List<Path> loader = new ArrayList<>();
+
+        void set(String option, Path value) {
+            switch (option) {
+                case "--mc" -> mc = value;
+                case "--install" -> install = value;
+                case "--natives" -> natives = value;
+                case "--bridge" -> bridge = value;
+                case "--game-properties" -> gameProperties = value;
+                default -> loader.add(value); // --loader, once per jar
+            }
         }
     }
 
@@ -168,6 +232,15 @@ public final class Sdk {
         System.out.println(
                 "                       translate, check and pack classes compiled"
                         + " elsewhere (Gradle)");
+        System.out.println(
+                "  runtime --natives <dir> [--install dir | --mc dir] [--bridge jar] [--loader jar]..."
+                        + " [--game-properties file]");
+        System.out.println(
+                "                       how to start the installed game with Stein (runClient)");
+        System.out.println(
+                "  sources [--force]    decompile the game for reading in the IDE (local only)");
+        System.out.println(
+                "  --core-only          (build, classpath) the Loader core without the Loader API");
     }
 
     private static void fail(String message) {
@@ -182,7 +255,7 @@ public final class Sdk {
         }
     }
 
-    private static Path defaultMinecraft() {
+    static Path defaultMinecraft() {
         String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
         String user = System.getProperty("user.home");
         if (os.contains("win")) {
@@ -246,6 +319,22 @@ public final class Sdk {
         System.out.println("ready: " + home);
         System.out.println("IDE: add these jars as libraries (java -jar stein-sdk.jar classpath):");
         classpath(null).forEach(p -> System.out.println("  " + p));
+    }
+
+    /**
+     * The game decompiled with readable names, next to the compile jar for the IDE ({@link
+     * Decompile}). Never leaves this machine.
+     */
+    private void sources(boolean force) throws IOException, InterruptedException, SdkException {
+        requireSetup();
+        List<Path> libs = new ArrayList<>();
+        for (String l : Files.readAllLines(home.resolve("libraries.txt"))) {
+            if (!l.isBlank()) {
+                libs.add(Paths.get(l));
+            }
+        }
+        Decompile.run(home, named(), libs, force);
+        Decompile.attach(home, namedOpen());
     }
 
     private void requireSetup() throws SdkException {
@@ -334,13 +423,34 @@ public final class Sdk {
     }
 
     /**
-     * The stein-api.jar (and the sources) of this SDK version in the working folder. Not only in
-     * the setup: whoever updates the SDK would compile against the old API until running the setup
-     * again, without warning — and so would the IDE, which points to this file. Rewrites only what
-     * changed.
+     * What this stein-sdk.jar carries for compiling (stein/jars.txt): "role file" per line. Roles:
+     * {@code core} and {@code api} (the Loader), {@code lib} (Mixin, MixinExtras, ASM) and {@code
+     * sources} (next to their jar, for the IDE).
+     */
+    private static List<String[]> carried() throws IOException, SdkException {
+        try (InputStream in = Sdk.class.getResourceAsStream("/stein/jars.txt")) {
+            if (in == null) {
+                throw new SdkException("this stein-sdk.jar is missing stein/jars.txt");
+            }
+            List<String[]> out = new ArrayList<>();
+            for (String line : new String(in.readAllBytes(), StandardCharsets.UTF_8).split("\\R")) {
+                if (!line.isBlank()) {
+                    out.add(line.trim().split(" ", 2));
+                }
+            }
+            return out;
+        }
+    }
+
+    /**
+     * The jars of this SDK version (the Loader's for compiling, Mixin, their sources) in the
+     * working folder. Not only in the setup: whoever updates the SDK would compile against the old
+     * API until running the setup again, without warning — and so would the IDE, which points to
+     * these files. Rewrites only what changed.
      */
     private void installApi() throws IOException, SdkException {
-        for (String r : new String[] {"stein-api.jar", "stein-api-sources.jar"}) {
+        for (String[] entry : carried()) {
+            String r = entry[1];
             byte[] now;
             try (InputStream in = Sdk.class.getResourceAsStream("/stein/" + r)) {
                 if (in == null) {
@@ -363,14 +473,30 @@ public final class Sdk {
     /**
      * The jars for compiling. With a project that asks for "access" in steinmod.json, the game jar
      * is the one opened only for it (in &lt;project&gt;/build/stein), not the shared one — it is
-     * what Gradle and the IDE need to see in order to compile the same as the build.
+     * what Gradle and the IDE need to see in order to compile the same as the build. {@code
+     * coreOnly} leaves the Loader API out (a mod made of mixins only); a Loader from before the
+     * split has no core jar, and its one jar always goes in.
      */
     private List<Path> classpath(Path project) throws IOException, SdkException {
         requireSetup();
         installApi();
         List<Path> cp = new ArrayList<>();
-        cp.add(project != null ? compileJar(project) : namedOpen());
-        cp.add(home.resolve("stein-api.jar"));
+        Path game = project != null ? compileJar(project) : namedOpen();
+        Decompile.attach(home, game); // the sources, once "sources" has run
+        cp.add(game);
+        List<String[]> carried = carried();
+        boolean split = carried.stream().anyMatch(e -> e[0].equals("core"));
+        for (String[] e : carried) {
+            boolean wanted =
+                    switch (e[0]) {
+                        case "core", "lib" -> true;
+                        case "api" -> !coreOnly || !split;
+                        default -> false;
+                    };
+            if (wanted) {
+                cp.add(home.resolve(e[1]));
+            }
+        }
         for (String l : Files.readAllLines(home.resolve("libraries.txt"))) {
             if (!l.isBlank()) {
                 cp.add(Paths.get(l));
@@ -415,17 +541,22 @@ public final class Sdk {
      * (&lt;Name&gt;.steinmod).
      */
     private static String manifest(Path res) throws IOException, SdkException {
-        Path manifest = res.resolve("steinmod.json");
-        if (!Files.isRegularFile(manifest)) {
-            throw new SdkException("no steinmod.json in " + res);
-        }
-        String json = Files.readString(manifest);
+        String json = readManifest(res);
         String id = field(json, "id");
         String name = field(json, "name");
         if (id.isEmpty() || field(json, "entry").isEmpty() || field(json, "loader").isEmpty()) {
             throw new SdkException("steinmod.json needs \"id\", \"entry\" and \"loader\"");
         }
         return (name.isEmpty() ? id : name).replaceAll("[^A-Za-z0-9._-]", "") + ".steinmod";
+    }
+
+    /** The text of the resources folder's steinmod.json. */
+    private static String readManifest(Path res) throws IOException, SdkException {
+        Path manifest = res.resolve("steinmod.json");
+        if (!Files.isRegularFile(manifest)) {
+            throw new SdkException("no steinmod.json in " + res);
+        }
+        return Files.readString(manifest);
     }
 
     private Path build(Path project) throws IOException, SdkException, InterruptedException {
@@ -485,7 +616,13 @@ public final class Sdk {
         if (classes.isEmpty()) {
             throw new SdkException("no .class files in " + classesDir);
         }
-        var toObf = map.toObf(named);
+        Remapper toObf = map.toObf(named);
+        // Mixins: their configs and classes checked, and every game name they write as text
+        // resolved into the refmap; their shadows renamed along with the rest of the class.
+        MixinConfigs mixins = MixinConfigs.read(res, classes);
+        if (mixins.any()) {
+            toObf = mixins.resolve(named(), map, named, toObf, field(readManifest(res), "id"));
+        }
         Map<String, byte[]> out = new LinkedHashMap<>();
         for (Map.Entry<String, byte[]> e : classes.entrySet()) {
             out.put(e.getKey(), Mappings.remap(e.getValue(), toObf, named));
@@ -504,8 +641,15 @@ public final class Sdk {
             for (Map.Entry<String, byte[]> e : out.entrySet()) {
                 writeEntry(jar, e.getKey(), e.getValue());
             }
+            Map<String, byte[]> generated = mixins.files();
             for (Path p : resources) {
-                writeEntry(jar, entryName(res, p), Files.readAllBytes(p));
+                String name = entryName(res, p);
+                if (!generated.containsKey(name)) {
+                    writeEntry(jar, name, Files.readAllBytes(p));
+                }
+            }
+            for (Map.Entry<String, byte[]> e : generated.entrySet()) {
+                writeEntry(jar, e.getKey(), e.getValue());
             }
         }
         return out.size();

@@ -15,10 +15,12 @@ turns the numbers on and off. **Licence:** the SDK, the API, the template and th
 
 - [How it differs from Forge](#how-it-differs-from-forge)
 - [Quick start with Gradle](#quick-start-with-gradle)
+- [Running and debugging the game](#running-and-debugging-the-game)
 - [Command line (no Gradle)](#command-line-no-gradle)
 - [Project layout](#project-layout)
 - [steinmod.json](#steinmodjson)
 - [Game names and private members](#game-names-and-private-members)
+- [Mixins](#mixins)
 - [Events](#events)
 - [Services](#services)
 - [Rules of the road](#rules-of-the-road)
@@ -30,12 +32,14 @@ turns the numbers on and off. **Licence:** the SDK, the API, the template and th
 |---|---|---|
 | Runs on | Java 8, LWJGL 2 | Java 25, LWJGL 3 |
 | Side | client and server | client only (any vanilla server) |
-| How mods change the game | event bus + coremods (ASM) | a fixed set of events; **no coremods, no Mixin** |
-| Rendering | stock fixed-function OpenGL | Stein GFX on OpenGL 4.1+ core (the fixed-function pipeline only as a fallback on older cards); draw through `Render`, `WorldRender` and `Mesh` |
+| How mods change the game | event bus + coremods (ASM) | typed events and services, plus **Mixin** for anything else |
+| Rendering | stock fixed-function OpenGL | Stein GFX on Vulkan or OpenGL 4.1+ core (the only renderer); draw through `Render`, `WorldRender` and `Mesh` |
 
-The last two rows are the trade-off. Mods cannot rewrite game bytecode, so two mods never fight over the same code,
-and the engine underneath can keep changing without breaking you. In exchange, you can only change the game where the
-Loader gives you an event. If you need one that does not exist, ask for it (see [Troubleshooting](#troubleshooting)).
+Prefer the Loader's events and services: they are a stable contract, they cost nothing when nobody listens, and two
+mods using the same event never fight. Where no event fits, write a [mixin](#mixins): the SDK checks every game name it
+uses when you build and translates it for the game. Mixins depend on the game's code (and on what Stein replaced in
+it), so they are not covered by the API's stability promise. Missing an event? Ask for it (see
+[Troubleshooting](#troubleshooting)).
 
 ## Quick start with Gradle
 
@@ -81,6 +85,12 @@ plugins {
 stein {                                          // all optional
     sdkVersion = '0.2.9'                         // the stein-sdk.jar release to use (default: the plugin's version)
     minecraftDir = file('D:/Games/.minecraft')   // if your .minecraft is not in the usual place
+    loaderApi = false                            // compile against the Loader core only (a mod made of mixins only)
+    installDir = file('D:/Games/.steinclient')   // the Stein installation runClient starts (default: found for you)
+    runDir = file('run')                         // runClient's game folder (default: build/run)
+    modsDir = file('../more-mods')               // more .steinmod files for runClient
+    runJvmArgs = ['-Xmx3G']                      // more JVM arguments for runClient
+    runArgs = ['--server', 'localhost']          // more game arguments for runClient
 }
 ```
 
@@ -94,19 +104,48 @@ is the same as the one `java -jar stein-sdk.jar build` makes.
 | `steinmod` | translate the compiled classes to the game's names, check every reference to the game, pack `build/libs/<Name>.steinmod` |
 | `installMod` | `steinmod`, then copy it into `<minecraftDir>/mods` |
 | `steinSetup` | prepare the game for compiling; runs by itself the first time, skipped once done |
+| `runClient` | build, then play the game with Stein and your mod (see [Running and debugging the game](#running-and-debugging-the-game)) |
+| `debugClient` | `runClient` with a debugger port open on 5005 |
+| `genSources` | decompile the game (readable names) so the IDE shows its code; local only |
+| `genIntellijRuns` / `genEclipseRuns` | IDE run configurations for `runClient` and for attaching to `debugClient` |
 
 The plain `jar` task is turned off: a jar with readable names does not run in the game.
 
 **IDE.** Open the project folder in IntelliJ IDEA (or *File → Open* the `build.gradle`) and let it import it. The
-game with readable names, `stein-api.jar` and the game's libraries show up as compile-only libraries, including the
-members your `access` opens. The first import takes a minute more: that is the one-time setup. To read the API
-documentation in the editor, attach `stein-api-sources.jar` (next to `stein-api.jar` in `~/.stein-sdk/1.8.9`) when
-IntelliJ offers *Choose Sources…*. Changed `access` in `steinmod.json`? Reload the Gradle project. Eclipse works the
-same with Buildship.
+game with readable names, the Loader API, Mixin and the game's libraries show up as compile-only libraries, including
+the members your `access` opens. The first import takes a minute more: that is the one-time setup. Each jar in
+`~/.stein-sdk/1.8.9` has its `-sources.jar` next to it, which the IDE picks up (if IntelliJ still offers *Choose
+Sources…*, pick that file). For the game's own code, run `./gradlew genSources` once and reload the Gradle project.
+Changed `access` in `steinmod.json`? Reload the Gradle project. Eclipse works the same with Buildship (apply the
+`eclipse` plugin as well to get the sources attached).
 
 Jars in `libs/` (the API of another mod, see [Talking to another mod](#talking-to-another-mod)) are added for compiling
 too, as with the command line. The API is also published as `dev.xavier.stein:stein-api` in the same Maven repository,
 for tools that want it; you do not need it with the plugin.
+
+## Running and debugging the game
+
+```sh
+./gradlew runClient                        # build, then play with Stein and this mod
+./gradlew runClient -Pstein.debug=true     # the same, with a debugger port on 5005
+./gradlew debugClient                      # a debugger port on 5005 (-Pstein.debugSuspend=true waits for it)
+./gradlew genIntellijRuns                  # IntelliJ IDEA run configurations (genEclipseRuns for Eclipse)
+```
+
+`runClient` starts **the Stein installed on your machine** — the one the Stein Client or the installer made, with the
+game it adapted from your own copy — with a game folder of the project's (`build/run`: worlds, options, logs). Its
+`mods` folder holds your mod and the `.steinmod` files of `modsDir` (or `-Pstein.mods=<folder>`), refreshed on every
+run. Nothing from your installation is copied or changed. It looks in the Stein Client's folder first, then in your
+`.minecraft`; `installDir` (or `-Pstein.installDir=<folder>`) points at another one. Install Stein and start the game
+once before the first `runClient`.
+
+From IntelliJ IDEA, run or **debug** the `runClient` task (Gradle tool window, or the configuration `genIntellijRuns`
+writes): debugging it attaches the IDE's debugger to the game, with breakpoints in your code. Changing code needs a
+new run (the game runs the built `.steinmod`, with the game's names, not the IDE's classes). Any other debugger can attach to `debugClient` on port 5005
+(`-Pstein.debugPort` for another port).
+
+More options: `runJvmArgs` / `-Pstein.jvmArgs="..."`, `runArgs` / `-Pstein.args="--server localhost --port 25565"`,
+`username` (default `Dev`, offline).
 
 ## Command line (no Gradle)
 
@@ -129,6 +168,9 @@ java -jar stein-sdk.jar install
 Then start the game with the **Stein Loader** profile. Your mod shows up in the mod list (the Stein Loader tab on the
 pause menu), with the reason if it did not load.
 
+Also: `java -jar stein-sdk.jar sources` decompiles the game for reading (as `genSources`), and `build` and
+`classpath` take `--core-only` (compile against the Loader core without the Loader API).
+
 `setup` uses the Minecraft jar from your own installation (checked against Mojang's checksum) and downloads the MCP
 mappings from the Forge maven. It builds the compile jars **on your machine**, in `~/.stein-sdk` (or
 `STEIN_SDK_HOME`). Nothing from Mojang or MCP is shipped inside the SDK — and you must not ship it in your mod either.
@@ -139,8 +181,8 @@ Use `--mc <folder>` if your `.minecraft` is somewhere else.
 Run `java -jar stein-sdk.jar classpath .` in your project and add the listed jars as libraries of your project
 (IntelliJ: *Project Structure → Libraries*; Eclipse: *Build Path → Add External JARs*). With the project folder given,
 the game jar listed first is the one with your `access` members opened (in `build/stein`); without it, the shared one.
-Attach `stein-api-sources.jar` (next to `stein-api.jar`) as the sources of `stein-api.jar` to get the API
-documentation in the editor. Set the project SDK to Java 25. Build with the SDK command, not the IDE: the SDK also
+Each listed jar has its `-sources.jar` next to it (the game's after `sources`): attach it to get the documentation and
+the code in the editor. Set the project SDK to Java 25. Build with the SDK command, not the IDE: the SDK also
 translates the names back to the game's.
 
 ### Other build tools
@@ -184,7 +226,9 @@ A `.steinmod` is a jar with another extension (old Forge tries to load every `.j
   "loader": "0.1.14",
   "depends": {"othermod": "1.2.0"},
   "optional": {"steinhud": "0.1.11"},
-  "access": ["net/minecraft/client/gui/GuiPlayerTabOverlay.drawPing"]
+  "access": ["net/minecraft/client/gui/GuiPlayerTabOverlay.drawPing"],
+  "mixins": ["examplemod.mixins.json"],
+  "priority": 1000
 }
 ```
 
@@ -201,6 +245,8 @@ A `.steinmod` is a jar with another extension (old Forge tries to load every `.j
 | `announce` | | `false` keeps the mod out of the list the Loader sends to multiplayer servers (it still shows in the player's mod list). Default `true`. Loader 0.1.16+. |
 | `features` | | What a server can turn off in your mod, a list of names. It goes in the list sent to the server, and your mod asks `Server.allows("name")` before using each one. |
 | `source` | | The `https` address of your mod's index (`steinmods.json`). The player's Panel then says when a newer version is out. |
+| `mixins` | | Your [mixin](#mixins) configs, files at the root of `src/main/resources`. Loader 0.2.0+. |
+| `priority` | | Order among mods, default `1000`. Higher applies its mixins later (so it sees, and can override, what lower ones did); for events, lower runs first. Ties: dependencies first, then the id. Loader 0.2.0+. |
 
 ## What a server can turn off
 
@@ -247,51 +293,156 @@ Two limits:
   with the name you write in your code.
 - **Constructors and non-public classes** cannot be opened: `new SomePrivateClass()` will not work.
 
+## Mixins
+
+A mixin adds code into a game class when it loads: at the start of a method, around a call, in place of a value. Stein
+uses the [Mixin](https://github.com/SpongePowered/Mixin/wiki) library with
+[MixinExtras](https://github.com/LlamaLad7/MixinExtras/wiki); their documentation applies as written. The template has
+one: [`GuiIngameMixin`](template/src/main/java/com/example/examplemod/mixin/GuiIngameMixin.java) hides the crosshair while
+a screen is open.
+
+```java
+@Mixin(GuiIngame.class)
+public abstract class GuiIngameMixin {
+    @Shadow @Final private Minecraft mc;
+
+    @Inject(method = "showCrosshair", at = @At("HEAD"), cancellable = true)
+    private void examplemod$hideWithScreenOpen(CallbackInfoReturnable<Boolean> cir) {
+        if (mc.currentScreen != null) {
+            cir.setReturnValue(false);
+        }
+    }
+}
+```
+
+1. Put your mixins in **a package of their own** inside your mod's (`com.example.examplemod.mixin`): Mixin refuses to
+   load any other class from it.
+2. List them in a config at the root of `src/main/resources`, `<your-id>.mixins.json`:
+
+   ```json
+   {
+     "required": true,
+     "minVersion": "0.8",
+     "package": "com.example.examplemod.mixin",
+     "compatibilityLevel": "JAVA_25",
+     "mixins": ["GuiIngameMixin"],
+     "injectors": {"defaultRequire": 1}
+   }
+   ```
+3. Name the config in `steinmod.json`: `"mixins": ["examplemod.mixins.json"]`, and set `"loader"` to `0.2.0` or newer.
+
+**Names: write the readable ones, the refmap is automatic.** Use the same MCP names as the rest of your code, in class
+literals and in strings alike (`method = "showCrosshair"`, `target = "Lnet/minecraft/client/Minecraft;getRenderViewEntity()Lnet/minecraft/entity/Entity;"`).
+When it builds, the SDK translates them to the game's obfuscated names: `@Shadow` and `@Overwrite` members are renamed
+in your class like the rest of your code, and the strings in annotations (injector `method`s, `@At` targets, accessor
+and invoker names, `@Mixin(targets = ...)`) go into a refmap, `<your-id>.refmap.json`, which the SDK writes and sets
+as `"refmap"` in each config. Do not write a refmap yourself.
+
+**Checked at build time.** Every game name a mixin uses must exist, or the build stops with the name as you wrote it:
+
+```
+com.example.examplemod.mixin.GuiIngameMixin: @Inject method "showCrosshairs": net.minecraft.client.gui.GuiIngame has no method showCrosshairs (did you mean showCrosshair()Z?)
+```
+
+- **Overloads:** a method name with more than one overload needs its descriptor: `method = "drawString(Ljava/lang/String;III)I"`.
+- **Patterns** (regular-expression selectors, `@Desc`) are not translated; the build warns. Write the name instead.
+- **Stein's own classes** (`dev.xavier.stein.*`) cannot be mixin targets: they change with every version. What Stein
+  does is reached through the Loader's events and services.
+- **One mixin, one target** when it has `@Shadow` or `@Overwrite` members (their game names differ per class).
+- The Loader API is optional for a mod made only of mixins: `stein { loaderApi = false }` compiles against the Loader
+  core alone. Players always have both.
+
+**Targets Stein rewrote.** Stein adapts some of the game when it installs: method bodies it replaced, calls it
+redirected, and the drawing that Stein GFX does itself. A mixin aimed at one of those would find nothing to change, so
+the Loader stops the mod at startup with a message naming the target and what to use instead (an event, or a
+declarative description for drawing): *"this method is drawn by Stein GFX: use …"*. The list ships with each Stein
+Bridge version, which also says in its changelog when a target joins it. A mixin that throws while the game runs
+suspends only its own mod, and the mod list says why.
+
+**Priority.** Two mods injecting at the same place run in `priority` order (from `steinmod.json`); conflicting
+`@Overwrite`s and `@Redirect`s are reported by Mixin, and the Loader shows which mods conflict.
+
+**Rules.** Mixins follow the same rules as the rest of your mod: draw only through the Stein API (no direct OpenGL), and
+keep the hot paths cheap — a handler in a per-frame method runs every frame. Prefix your handlers and added members with
+your mod id (`examplemod$...`): they become members of the game class, next to other mods'.
+
 ## Events
 
-Implement `dev.xavier.stein.loader.api.SteinMod` and override what you need; every method has a default that does
-nothing. Game types arrive as `Object` (the API does not depend on the game's classes): cast them to what the comment
-says. All events run on the game thread, in dependency order. An exception in your event is logged and the game — and
-the other mods — go on.
+Listen to typed events with `dev.xavier.stein.loader.api.event.Events` (Loader API 0.2.0, `@Experimental`): one class
+per point in the game, with the game's own types (MCP names) and a fixed contract written in the class
+(`@EventContract`): when it fires (`PRE`, `POST`, or `AT` a value the game asks for), what a listener may do (observe,
+modify, replace, cancel, draw), on which thread, and how listeners are chained:
 
-| Event | When | Forge 1.8.9 equivalent |
-|---|---|---|
-| `beforeStartGame()` | before `Minecraft.startGame`, nothing loaded yet | — |
-| `afterStartGame()` | window, resources and options ready — **register keys and HUD elements here** | `FMLInitializationEvent` |
-| `onTickEnd()` | end of each client tick (20 per second) | `ClientTickEvent` (END) |
-| `onKeyInput()`, `onMouseInput()` | after each keyboard / mouse event the game handled | `KeyInputEvent`, `MouseInputEvent` |
-| `onOverlay(pt)` | after the HUD is drawn | `RenderGameOverlayEvent.Post` (ALL) |
-| `onOverlayTop(pt)` | after everything, on top of the HUD grid | — |
-| `onRenderWorld(pt)` | world drawn (before the hand), camera matrix | `RenderWorldLastEvent` |
-| `beforeDrawScreen`, `afterDrawScreen` | around the open screen's `drawScreen` | `DrawScreenEvent.Pre/Post` |
-| `onGuiInit(screen, buttons)` | a screen was built; add your buttons | `InitGuiEvent.Post` |
-| `onGuiAction(screen, button)` | a button was clicked; return `true` to take it | `ActionPerformedEvent.Pre` |
-| `onGuiMouseInput(screen)` | mouse event on a screen; return `true` to take it | `GuiScreenEvent.MouseInputEvent.Pre` |
-| `onChat(message)` | chat message from the server; return another, or `null` to drop | `ClientChatReceivedEvent` |
-| `onSendChat(message)` | what the player sends (chat or command); return another, or `null` to not send — client commands | `ClientChatEvent` |
-| `onCustomPayload(channel, bytes)` | plugin message from the server | custom payload / `FMLNetworkEvent` |
-| `onPlaySound(sound)` | a sound about to play; return another, or `null` to mute | `PlaySoundEvent` |
-| `onJoinGame()` | joined a server or world | `ClientConnectedToServerEvent` |
-| `onAttackEntity(target)` | the player's attack, before it is sent; `true` cancels | `AttackEntityEvent` |
-| `onInteractEntity(target)` | the player right-clicks an entity, before it is sent; `true` cancels (the held item is used instead, as when clicking the air) | `EntityInteractEvent` |
-| `onWindowClick(window, slot, button, mode)` | any inventory click (game or `Inventory`), before it is sent; `true` cancels | `GuiContainer` mouse events, roughly |
-| `onSlotChanged(window, slot, stack)`, `onWindowItems(window)` | the server changed a slot / sent a whole window, already applied | — |
-| `onEntityHurt(entity)` | any entity you see took damage (you too): the red flash, shake and sound come from here; `true` removes that effect on your client only | `LivingHurtEvent`, roughly (client side) |
-| `onEntityDeath(entity)` | an entity died, before its death animation | `LivingDeathEvent`, roughly (client side) |
-| `onRelationsChanged()` | anything in `Relations` changed (end of that tick) | — |
-| `onShutdown()` | the game is closing: save pending files, nothing else (runs on a shutdown thread) | — |
-| `onDisconnected(address, reason)` | the connection dropped or was refused: the disconnect screen just opened | `ClientDisconnectionFromServerEvent`, roughly |
-| `onHealthChanged(entity, oldHealth, newHealth, oldAbsorption, newAbsorption)` | health or absorption changed, already applied — damage is the drop, healing the rise | — |
-| `onFov`, `onFovModifier` | field of view of the frame / the player's FOV factor | `FOVModifier`, `FOVUpdateEvent` |
-| `onTextureStitch(map)`, `onModelsReloaded()` | texture atlas built / models ready | `TextureStitchEvent.Pre`, `ModelBakeEvent` |
-| `onItemModel`, `onBlockModel`, `onArmorTexture` | swap an item model, a block model (chunk threads!), an armor texture | — |
-| `onHideEntity`, `onGhostEntity` | do not draw an entity / draw it as a ghost | `RenderLivingEvent.Pre` (cancel) |
-| `onPlayerList`, `onPlayerListName`, `onNametag` | the Tab list, a name in it, the name above a head | — |
-| `onPage(page)`, `configScreen(parent)` | your page on the Panel (Right Shift) / your config screen | `IModGuiFactory` |
+- `ALL`: everyone hears it, even after one cancels (notices: `EntityHurt`, `ClientTick.End`);
+- `CHAIN`: each listener gets the value the one before it left; a cancel ends the chain (`FovCompute`, `ChatReceived`);
+- `FIRST_WINS`: the first listener that cancels ends it (`AttackEntity`, `ScreenKey.Pre`).
 
-The Javadoc of each method (in `stein-api-sources.jar`) says what it costs and what to watch for. Anything marked
-`@Experimental` may still change in a minor Loader version; the rest of the API does not break mods built against
-it.
+```java
+public final class MyMod implements SteinMod {
+
+    public MyMod() {
+        // a zoom: the field of view of every frame, a quarter while the key is held
+        Events.on(FovCompute.class, e -> {
+            if (zoomKey.isDown()) {
+                e.fov(e.fov() / 4.0F);
+            }
+        });
+        // drop the server's adverts before they reach the chat
+        Events.on(ChatReceived.class, e -> {
+            if (e.message().getUnformattedText().startsWith("[AD]")) {
+                e.cancel();
+            }
+        });
+        // a line under every item's tooltip, and a mark over the hotbar wherever the HUD grid put it
+        Events.on(Tooltip.class, e -> e.lines().add("§7" + e.stack().getItem().getUnlocalizedName()));
+        Events.on(HudElementDraw.Post.class, e -> {
+            if (e.element() == HudElementDraw.Element.HOTBAR) {
+                Render.rect(e.x(), e.y() - 2, e.width(), 1, 0x80FFFFFF);
+            }
+        });
+    }
+}
+```
+
+- **Order.** Lower priority runs first. `Events.on(type, listener)` takes your mod's `"priority"` (steinmod.json,
+  default 1000); `Events.on(type, priority, listener)` sets one for that listener. Equal priorities run in mod id
+  order, then in registration order. The Lens (the Bridge's visual options) listens at `Events.LENS_PRIORITY` (0).
+- **Ownership.** A listener belongs to the mod that registered it (register from your mod's constructor or its own
+  callbacks). When your mod is turned off — by the player, by a server, or because one of its mixins failed — its
+  listeners stop, and their time counts for your mod in F3 and in the profiler.
+- **Removing.** `Events.on` returns a `Subscription`; `remove()` takes the listener back from the next firing.
+- **Cost.** A point nobody listens to costs nothing. The event object is reused for every firing: keep it only for
+  the call, and do not allocate in the per-frame and per-entity ones (`FovCompute`, `NameLabelText`, `ChatRowDraw`).
+- **Threads.** Almost every event fires on the game thread. `PacketIn` fires on the network thread and
+  `BlockModelSelect` on the chunk build threads (several at once): see their contracts.
+
+Where Stein GFX draws on its own fast paths (players, mobs, name labels, particles, the sky, the block highlight)
+there is no "draw before/after" event: describe the look instead (`EntityAppearance`, `NameLabelStyle`,
+`NameLabelDecor`, `ItemAppearance`, `FogParams`, `SkyColor`, `BlockHighlight`, `WorldDraw` layers; see Drawing).
+
+| Area | Events |
+|---|---|
+| Life cycle | `GameStarting`, `GameStarted`, `GameStopping`, `ClientTick.Start/End`, `FrameStart`, `FrameEnd`, `ResourcesReloaded`, `AtlasStitch`, `WorldChanged`, `ChunkLoaded`, `ChunkUnloaded`, `EntityAdded`, `EntityRemoved` |
+| Input | `KeyInput.Pre/Post`, `MouseInput.Pre/Post`, `MouseWheel`, `MouseLook`, `MovementInput`, `HotbarSelect` |
+| Screens | `ScreenOpen`, `ScreenInit.Pre/Post`, `ScreenDraw.Pre/Post`, `ScreenKey.Pre/Post`, `ScreenMouse.Pre/Post`, `ScreenAction.Pre/Post`, `ScreenBackground.Pre/Post`, `Tooltip`, `TooltipDraw.Pre/Post`, `DebugText`, `MainMenuBranding` |
+| HUD | `HudDraw.UnderGrid/Top`, `HudElementDraw.Pre/Post` (each of the game's HUD elements, with its box in the HUD grid), `PlayerListDraw`, `PlayerListName` |
+| Chat | `ChatReceived` (types 0, 1 and 2), `TitleReceived`, `ChatLineAdded`, `ChatRowDraw`, `ChatClick`, `ChatSend` |
+| Camera | `FovCompute`, `FovFactor`, `CameraSetup`, `HurtCamera`, `ViewBobbing`, `HandDraw` |
+| World | `ItemModelSelect`, `BlockModelSelect`, `ArmorTexture`, `ParticleSpawn`, `SoundPlay` |
+| Entities | `NameLabelText`, `GameHitboxDraw`, `EntityHurt`, `EntityDeath`, `HealthChanged` |
+| Network | `ServerConnecting`, `ServerJoined`, `ServerLeft`, `PluginMessage.In/Out`, `PacketIn`, `PacketOut` |
+| Player actions | `AttackEntity`, `InteractEntity`, `InteractBlock`, `UseItem`, `WindowClick`, `SlotChanged`, `WindowItems`, `LivingUpdate.Pre/Post`, `SprintChange`, `MissPenalty`, `HitSlowdown` |
+
+The Javadoc of each class (in `stein-api-sources.jar`) has its contract: when it fires, on which thread, what you
+can change and what a cancel does.
+
+### The older callbacks
+
+The `on...` methods of `SteinMod` (`onTickEnd`, `onOverlay`, `onChat`...) still work: the Loader turns each one your
+mod overrides into a listener of the matching event, at your mod's priority. They will be removed in an announced
+version; new code should use `Events.on`. Where one has no event (`onHideEntity`, `onGhostEntity`, `onEntityColor`,
+`onRenderWorld`), the drawing descriptions replace it (`EntityAppearance`, `WorldDraw`). `onPage` and
+`configScreen` stay as they are.
 
 ## Services
 
@@ -543,10 +694,9 @@ release with its `steinmods.json`. Copy them and change the mod's id and descrip
   mutable state without care, and no OpenGL. The F3 screen shows what each mod costs per frame ("Mod time"), counting
   its per-frame events and its HUD elements — keep yours low.
 - **Draw through `Render`, `WorldRender` and `Mesh`**; direct OpenGL, `GlStateManager` and `Tessellator` calls are not
-  supported. Stein GFX, the default renderer, runs the game in an OpenGL 4.1 core context: a mod that calls old,
-  fixed-function OpenGL (`glBegin`/`glVertex`, display lists) is left out of the game, with the reason in the mod list,
-  and `GlStateManager` or `Tessellator` drawing may show nothing. The fixed-function pipeline is only a fallback for
-  older graphics cards.
+  supported. Stein GFX, the only renderer, runs the game on Vulkan or in an OpenGL 4.1 core context: a mod that calls
+  old, fixed-function OpenGL (`glBegin`/`glVertex`, display lists) is left out of the game, with the reason in the mod
+  list, and `GlStateManager` or `Tessellator` drawing may show nothing.
 - **Save your settings** with `ModContext.of(this).config(Settings.class)`: it lands in `config/<your-id>.json` and survives a bad value.
 - **Be honest with servers.** Most servers forbid anything that plays for the player or gives a combat advantage (automated clicks, extended reach, hitting through others). Build things that show information or make the game nicer to use. The Loader tells the server which mods are loaded.
 
@@ -554,6 +704,13 @@ release with its `steinmods.json`. Copy them and change the mod's id and descrip
 
 - **"reference(s) to the game that do not exist"** at build: a name that is not in 1.8.9, or a typo. The message
   names the class and member.
+- **"problem(s) in the mixins"** at build: a mixin names a game member that does not exist (with the closest names),
+  a method with overloads without its descriptor, or one of Stein's own classes. **"problem(s) with the mixin
+  configs"**: a config that is missing, outside your mod's package, or listing a class that is not a mixin.
+- **A mixin target "rewritten by Stein"** when the game starts: the mixin aims at a method Stein replaced or draws
+  itself; the message says what to use instead (see [Mixins](#mixins)).
+- **`runClient` finds no Stein installation:** install Stein (Stein Client or installer), start the game once, or set
+  `installDir`.
 - **Mod greyed out in the list:** the reason is next to it — missing dependency, Loader too old, broken manifest, old
   OpenGL calls with Stein GFX.
 - **Mod failed to load:** the reason is in the list, the stack trace in `logs/latest.log`.
@@ -562,13 +719,16 @@ release with its `steinmods.json`. Copy them and change the mod's id and descrip
 
 ## Building the SDK
 
-The SDK packs the Stein Loader API. A clone of this repository builds on its own: it downloads the released API
-(`steinApiVersion` in `gradle.properties`) from the Maven repository. Then:
+The SDK packs the Stein Loader jars mods compile against (`loaderJars` in `gradle.properties`), Mixin and MixinExtras.
+A clone of this repository builds on its own: it downloads the released Loader jars (`steinApiVersion`) from the Maven
+repository, or takes them from a Loader build next to it (`../loader`, or `-PloaderDir=`). Then:
 
 ```sh
 ./gradlew build            # build/sdk/stein-sdk.jar and build/sdk/stein-mod-template.zip
-./gradlew templateTest     # the template, the examples and test/apitest built with the new jar (command line)
-./gradlew pluginTest       # the template built by its own Gradle wrapper with the plugin from build/maven-repo
+./gradlew templateTest     # the template, the examples, test/apitest and test/mixintest built with the new jar
+                           # (command line); the refmap checked name by name; test/mixinerrors must fail
+./gradlew pluginTest       # the template built by its own Gradle wrapper with the plugin from build/maven-repo,
+                           # runClient against a made-up installation, the IDE run configurations
 ./gradlew publishPlugin    # the Gradle plugin and stein-api into build/maven-repo (-PsteinRepo=<folder>)
 ```
 

@@ -11,6 +11,7 @@ import org.gradle.api.file.DirectoryProperty;
 import org.gradle.api.file.RegularFileProperty;
 import org.gradle.api.logging.Logger;
 import org.gradle.api.logging.Logging;
+import org.gradle.api.provider.Property;
 import org.gradle.api.provider.ValueSource;
 import org.gradle.api.provider.ValueSourceParameters;
 import org.gradle.process.ExecOperations;
@@ -43,6 +44,9 @@ public abstract class SdkClasspath implements ValueSource<ArrayList<File>, SdkCl
         DirectoryProperty getMinecraftDir();
 
         DirectoryProperty getProjectDir();
+
+        /** Leave the Loader API out ({@code stein { loaderApi = false }}). */
+        Property<Boolean> getCoreOnly();
     }
 
     @Inject
@@ -64,14 +68,15 @@ public abstract class SdkClasspath implements ValueSource<ArrayList<File>, SdkCl
                     p.getMinecraftDir().isPresent() ? p.getMinecraftDir().get().getAsFile() : null;
             SdkTool.run(getExec(), java, jar, home, SdkTool.setupArgs(mc), log);
         }
-        String out =
-                SdkTool.run(
-                        getExec(),
-                        java,
-                        jar,
-                        home,
-                        List.of("classpath", p.getProjectDir().get().getAsFile().getAbsolutePath()),
-                        null);
+        List<String> args =
+                new ArrayList<>(
+                        List.of(
+                                "classpath",
+                                p.getProjectDir().get().getAsFile().getAbsolutePath()));
+        if (p.getCoreOnly().getOrElse(false)) {
+            args.add("--core-only");
+        }
+        String out = SdkTool.run(getExec(), java, jar, home, args, null);
         return new ArrayList<>(SdkTool.jars(out));
     }
 }

@@ -4,6 +4,8 @@ plugins {
 
 // ./gradlew build        -> build/libs/ExampleMod.steinmod
 // ./gradlew installMod   -> build, then copy into .minecraft/mods
+// ./gradlew runClient    -> build, then play with Stein and this mod (debug it from the IDE; debugClient: port 5005)
+// ./gradlew genSources   -> the game's code, decompiled, for reading in the IDE (stays on your machine)
 //
 // Optional settings:
 // stein {

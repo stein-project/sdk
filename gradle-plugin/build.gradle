@@ -93,21 +93,28 @@ publishing {
     }
     publications {
         // The pluginMaven (the plugin jar) and the dev.xavier.stein.mod.gradle.plugin marker come from java-gradle-plugin.
-        // The stein-api comes from the loader build (../loader/build/libs); it only goes in once that is built.
-        def api = new File(loaderDir, 'build/libs/stein-api.jar')
-        def apiSources = new File(loaderDir, 'build/libs/stein-api-sources.jar')
-        if (api.isFile() && apiSources.isFile()) {
-            steinApi(MavenPublication) {
-                groupId = 'dev.xavier.stein'
-                artifactId = 'stein-api'
-                version = versionOf(new File(loaderDir, 'src/main/java/dev/xavier/stein/loader/Loader.java'))
-                artifact(api)
-                artifact(apiSources) {
-                    classifier = 'sources'
-                }
-                pom {
-                    name = 'Stein Loader API'
-                    description = 'The mod API of Stein Loader (experimental), compiled with MCP names.'
+        // The Loader jars for compiling (loaderJars in the root gradle.properties; today stein-api) come from the loader
+        // build (../loader/build/libs); they only go in once that is built.
+        def rootProps = new Properties()
+        new File(root, 'gradle.properties').withInputStream { rootProps.load(it) }
+        def loaderVersion = { versionOf(new File(loaderDir, 'src/main/java/dev/xavier/stein/loader/Loader.java')) }
+        rootProps.getProperty('loaderJars').split(',').collect { it.trim().split('=', 2)[1] }.each { jarName ->
+            def base = jarName - '.jar'
+            def api = new File(loaderDir, "build/libs/$jarName")
+            def apiSources = new File(loaderDir, "build/libs/${base}-sources.jar")
+            if (api.isFile() && apiSources.isFile()) {
+                create(base.replaceAll(/-(\w)/) { all, c -> c.toUpperCase() }, MavenPublication) {
+                    groupId = 'dev.xavier.stein'
+                    artifactId = base
+                    version = loaderVersion()
+                    artifact(api)
+                    artifact(apiSources) {
+                        classifier = 'sources'
+                    }
+                    pom {
+                        name = base == 'stein-api' ? 'Stein Loader API' : "Stein Loader ($base)"
+                        description = 'Stein Loader classes mods compile against (experimental), with MCP names.'
+                    }
                 }
             }
         }

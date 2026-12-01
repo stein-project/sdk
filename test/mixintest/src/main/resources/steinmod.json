@@ -1,0 +1,10 @@
+{
+  "id": "mixintest",
+  "name": "Mixin Test",
+  "version": "1.0.0",
+  "author": "Stein SDK tests",
+  "description": "Build-time test of mixins: every kind of game name a mixin writes, translated by the SDK.",
+  "entry": "com.example.mixintest.MixinTest",
+  "loader": "0.2.0",
+  "mixins": ["mixintest.mixins.json"]
+}
