@@ -438,14 +438,43 @@ there is no "draw before/after" event: describe the look instead (`EntityAppeara
 The Javadoc of each class (in `stein-api-sources.jar`) has its contract: when it fires, on which thread, what you
 can change and what a cancel does.
 
-### The older callbacks
+### Migrating from 0.1.x
 
-The `on...` methods of `SteinMod` (`onTickEnd`, `onOverlay`, `onChat`...) still work: the Loader turns each one your
-mod overrides into a listener of the matching event, at your mod's priority. They will be removed in an announced
-version; new code should use `Events.on`. Where one has no event (`onHideEntity`, `onGhostEntity`, `onEntityColor`,
-`onRenderWorld`), the drawing descriptions replace it (`EntityAppearance`, `WorldDraw`). `onPage` and
-`configScreen` stay as they are, and so do `onSuspend` / `onResume` (a server turning your mod off). `onRelationsChanged`
-is gone: `Relations` is a helper now, and `Relations.onChange(listener)` replaces it.
+Loader API 0.2.0 removed the `on...` callbacks of `SteinMod`; register listeners from your mod's constructor instead.
+`onPage`, `configScreen`, `onSuspend` and `onResume` stay: they are services, not events.
+
+| 0.1.x callback | 0.2.0 |
+|---|---|
+| `beforeStartGame` / `afterStartGame` | `GameStarting` / `GameStarted` |
+| `onTickEnd` | `ClientTick.End` (and the new `ClientTick.Start`) |
+| `onKeyInput` / `onMouseInput` | `KeyInput.Post` / `MouseInput.Post` (with the key / button) |
+| `onOverlay` / `onOverlayTop` | `HudDraw.UnderGrid` / `HudDraw.Top` |
+| `beforeDrawScreen` / `afterDrawScreen` | `ScreenDraw.Pre` / `ScreenDraw.Post` |
+| `onGuiMouseInput` | `ScreenMouse.Pre` (`cancel()` = the old `true`) |
+| `onGuiKey` | `ScreenKey.Pre` |
+| `onGuiInit` / `onGuiAction` | `ScreenInit.Post` / `ScreenAction.Pre` |
+| `onChat` | `ChatReceived` (also type 2, the action bar; `cancel()` = the old `null`) |
+| `onChatLine` / `onChatRowDrawn` / `onChatClick` | `ChatLineAdded` / `ChatRowDraw` / `ChatClick` |
+| `onSendChat` | `ChatSend` |
+| `onJoinGame` / `onDisconnected` | `ServerJoined` / `ServerLeft` |
+| `onShutdown` | `GameStopping` |
+| `onFov` / `onFovModifier` | `FovCompute` / `FovFactor` |
+| `onTextureStitch` / `onModelsReloaded` | `AtlasStitch` / `ResourcesReloaded` |
+| `onItemModel` / `onArmorTexture` / `onBlockModel` | `ItemModelSelect` / `ArmorTexture` / `BlockModelSelect` |
+| `onAttackEntity` / `onInteractEntity` / `onWindowClick` | `AttackEntity` / `InteractEntity` / `WindowClick` |
+| `onSlotChanged` / `onWindowItems` | `SlotChanged` / `WindowItems` |
+| `onEntityHurt` / `onEntityDeath` / `onHealthChanged` | `EntityHurt` / `EntityDeath` / `HealthChanged` |
+| `onHideEntity` / `onGhostEntity` / `onEntityColor` | `EntityAppearance` (`hidden()` / `ghost(alpha)` / `tint(argb)`) |
+| `onHideGameHitbox` | `GameHitboxDraw` (cancel) or `EntityAppearance.hide(GAME_HITBOX)` |
+| `onPlayerList` / `onPlayerListName` | `PlayerListDraw` / `PlayerListName` |
+| `onNametag` | `NameLabelText` |
+| `onRenderWorld` | `WorldDraw.register(Layer.AFTER_TRANSLUCENT, partialTicks -> ...)` |
+| `onCustomPayload` | `PluginMessage.In` |
+| `onPlaySound` | `SoundPlay` |
+| `onRelationsChanged` | `Relations.onChange(listener)` (`Relations` is a helper now) |
+
+Keys go in `GameStarted` as before (the game reads its options inside start-up). A callback that returned a value
+(`true` to cancel, `null` to drop, a replacement) becomes `e.cancel()` or the event's setter.
 
 ## Services
 
@@ -453,7 +482,7 @@ is gone: `Relations` is a helper now, and `Relations.onChange(listener)` replace
 |---|---|
 | `Keys.bind(name, key, category)` | a key of your mod in the Controls screen, keeping the player's choice; `consumeClick()`, `isDown()`, `hold(true)` (e.g. a sneak toggle with `Keys.game(GameKey.SNEAK)`). Also the raw keyboard and mouse: `isDown(key)`, `isShiftDown()`, `isMouseDown(b)`, `click(b)`; the button and wheel of a mouse event come with the `MouseInput` and `ScreenMouse` events |
 | `Hud.register(element)` | a `HudElement` on the HUD grid: the player moves, scales and toggles it; you size and draw it |
-| `Page`, `Option` | your options on the Panel (`onPage`): toggles, cycles, colours, actions, lists, screens, sliders (`Option.slider`), key pickers (`Option.key`). They are declarations: the Panel reads and drives them (a colour option stores a game colour code; `Colors.rgb(code)` turns it into a colour). `Option.action(label, () -> text, run)` shows a right-hand text read on every draw (a countdown, "Running...", the last result) |
+| `Page`, `Option` | your options on the Panel (`onPage`): toggles, cycles, colours, actions, lists, screens, sliders (`Option.slider`), key pickers (`Option.key`; `Option.keyRow` for a row that is all key, as in a list of key bindings). They are declarations: the Panel reads and drives them (a colour option stores a game colour code; `Colors.rgb(code)` turns it into a colour). `Option.action(label, () -> text, run)` shows a right-hand text read on every draw (a countdown, "Running...", the last result) |
 | `Panel.open(parent, page)` | open the Panel on your page, e.g. from a button |
 | `Net.sendPayload(channel, bytes)` | a plugin message to the server |
 | `Net.set(proxy)` | route the connection (proxies) |
@@ -503,7 +532,7 @@ two calls your own shared library can use.
 | `Raycast` | every entity on the line of aim, with options (see Targeting) |
 | `ChatText` | text components: `text`, `plain`, `formatted`, `append`, `toJson` / `fromJson`, `clickAction` / `clickValue` |
 | `Colors` | `alpha`, `mix`, and the game's colour codes: `rgb(code)`, `fmt(code)`, `colorName(code)`, `CODES` |
-| `EffectHelpers`, `ScreenHelpers`, `TerrainHelpers`, `WorldRenderHelpers` | `durationText`, `findButton`, `forEachSpawner`, `entityBox` / `entityOutline` |
+| `EffectHelpers`, `ScreenHelpers`, `TerrainHelpers`, `WorldRenderHelpers` | `durationText`, `findButton` (in `ScreenInit.Post`'s buttons), `forEachSpawner`, `entityBox` / `entityOutline` |
 
 ### Your mod's context
 
@@ -556,14 +585,14 @@ OpenGL, `GlStateManager` or `Tessellator` directly will not.
 > The drawing API below (lines, outlines, gradients, arcs, meshes, blend modes and all of `WorldRender`) is new in the
 > Loader library **0.1.24** and still `@Experimental`: a mod using it sets `"loader": "0.1.24"`.
 
-**2D, in `Render`** (HUD elements, `onOverlay`, screens). Besides shapes, text, items and textures, it draws
+**2D, in `Render`** (HUD elements, `HudDraw`, screens). Besides shapes, text, items and textures, it draws
 `Render.line` and `Render.polyline` (thick lines, a chart or a path), `Render.rectOutline`, `Render.gradient`
 (vertical or horizontal), `Render.arc` (cooldowns, progress rings), `Render.mesh` and `Render.blend(Blend, () -> ...)`.
 `Render.Texture.smooth` picks linear instead of nearest filtering. Colors are ARGB; `Colors.alpha(argb, 0.5f)` scales the
 alpha and `Colors.mix` blends two.
 
 **3D, in `WorldRender`**, called from a `WorldDraw` layer (`WorldDraw.register(Layer.AFTER_TRANSLUCENT, pt -> ...)`;
-`AFTER_TRANSLUCENT` is where the older `onRenderWorld` drew). You give **world coordinates** (the Loader handles the
+`AFTER_TRANSLUCENT` is after water and glass, where most overlays go). You give **world coordinates** (the Loader handles the
 camera; `WorldRender.cameraX/Y/Z` and `distance` are there if you need them, the drawer gets `partialTicks`) and **sizes
 in blocks**. `push(x, y, z)` / `rotate` / `scale` / `pop` open a local space, so a shape can be built around its own
 origin. `blockOutline` and `boxOutline` draw edges; `box`, `block`, `quad`, `triangle`, `circle`, `ring` and `beam` draw
@@ -717,8 +746,8 @@ release with its `steinmods.json`. Copy them and change the mod's id and descrip
 
 ## Rules of the road
 
-- **Stay fast.** Some events run for every entity or item every frame (`onHideEntity`, `onItemModel`, …): answer
-  quickly and do not allocate there. `onBlockModel` runs on the chunk-building threads, several at once: no shared
+- **Stay fast.** Some events run for every entity or item every frame (`EntityAppearance`, `ItemModelSelect`, `NameLabelText`, …): answer
+  quickly and do not allocate there. `BlockModelSelect` runs on the chunk-building threads, several at once: no shared
   mutable state without care, and no OpenGL. The F3 screen shows what each mod costs per frame ("Mod time"), counting
   its per-frame events and its HUD elements — keep yours low.
 - **Draw through `Render`, `WorldRender` and `Mesh`**; direct OpenGL, `GlStateManager` and `Tessellator` calls are not

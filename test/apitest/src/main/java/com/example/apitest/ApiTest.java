@@ -32,6 +32,18 @@ import dev.xavier.stein.loader.api.Targeting;
 import dev.xavier.stein.loader.api.Tasks;
 import dev.xavier.stein.loader.api.Terrain;
 import dev.xavier.stein.loader.api.WorldRender;
+import dev.xavier.stein.loader.api.draw.WorldDraw;
+import dev.xavier.stein.loader.api.event.AttackEntity;
+import dev.xavier.stein.loader.api.event.ClientTick;
+import dev.xavier.stein.loader.api.event.EntityDeath;
+import dev.xavier.stein.loader.api.event.EntityHurt;
+import dev.xavier.stein.loader.api.event.Events;
+import dev.xavier.stein.loader.api.event.HealthChanged;
+import dev.xavier.stein.loader.api.event.HudDraw;
+import dev.xavier.stein.loader.api.event.ServerJoined;
+import dev.xavier.stein.loader.api.event.ServerLeft;
+import dev.xavier.stein.loader.api.event.SlotChanged;
+import dev.xavier.stein.loader.api.event.WindowClick;
 import dev.xavier.stein.loader.api.helpers.ChatText;
 import dev.xavier.stein.loader.api.helpers.EffectHelpers;
 import dev.xavier.stein.loader.api.helpers.InventoryHelpers;
@@ -42,6 +54,7 @@ import dev.xavier.stein.loader.api.helpers.Relations;
 import dev.xavier.stein.loader.api.helpers.ScreenHelpers;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiButton;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.passive.EntityVillager;
 import net.minecraft.init.Items;
@@ -115,8 +128,45 @@ public class ApiTest implements SteinMod {
 
     // --- events ---
 
-    @Override
-    public void onJoinGame() {
+    public ApiTest() {
+        Events.on(ServerJoined.class, e -> joined());
+        Events.on(
+                WindowClick.class,
+                e -> {
+                    if (windowClick(e.windowId(), e.slot())) {
+                        e.cancel();
+                    }
+                });
+        Events.on(SlotChanged.class, e -> slotEvents++);
+        Events.on(AttackEntity.class, e -> attackEvents++);
+        Events.on(
+                EntityHurt.class,
+                e -> {
+                    if (entityHurt(e.entity())) {
+                        e.cancel();
+                    }
+                });
+        Events.on(
+                EntityDeath.class,
+                e -> {
+                    if (e.entity() instanceof EntityVillager) {
+                        mobDeaths++;
+                    }
+                });
+        Events.on(HealthChanged.class, this::healthChanged);
+        Events.on(
+                ServerLeft.class,
+                e -> {
+                    if (e.reason() != null) {
+                        disconnected(e.address(), e.reason());
+                    }
+                });
+        Events.on(HudDraw.UnderGrid.class, e -> overlay());
+        WorldDraw.register(WorldDraw.Layer.AFTER_TRANSLUCENT, this::world);
+        Events.on(ClientTick.End.class, e -> tick());
+    }
+
+    private void joined() {
         if (finished) {
             log.info("back on the server after the kick");
             return;
@@ -126,8 +176,7 @@ public class ApiTest implements SteinMod {
         log.info("joined: starting in 5 s");
     }
 
-    @Override
-    public boolean onWindowClick(int windowId, int slot, int button, int mode) {
+    private boolean windowClick(int windowId, int slot) {
         clicks++;
         if (cancelNextClick) {
             cancelNextClick = false;
@@ -137,19 +186,7 @@ public class ApiTest implements SteinMod {
         return false;
     }
 
-    @Override
-    public void onSlotChanged(int windowId, int slot, Object stack) {
-        slotEvents++;
-    }
-
-    @Override
-    public boolean onAttackEntity(Object target) {
-        attackEvents++;
-        return false;
-    }
-
-    @Override
-    public boolean onEntityHurt(Object entity) {
+    private boolean entityHurt(Object entity) {
         if (entity == Entities.self()) {
             selfHurt++;
             return false;
@@ -161,25 +198,15 @@ public class ApiTest implements SteinMod {
         return false;
     }
 
-    @Override
-    public void onEntityDeath(Object entity) {
-        if (entity instanceof EntityVillager) {
-            mobDeaths++;
-        }
-    }
-
-    @Override
-    public void onHealthChanged(
-            Object entity,
-            float oldHealth,
-            float newHealth,
-            float oldAbsorption,
-            float newAbsorption) {
-        float damage = (oldHealth + oldAbsorption) - (newHealth + newAbsorption);
+    private void healthChanged(HealthChanged e) {
+        Entity entity = e.entity();
+        float oldHealth = e.oldHealth();
+        float newHealth = e.newHealth();
+        float damage = (oldHealth + e.oldAbsorption()) - (newHealth + e.newAbsorption());
         log.info(
                 String.format(
                         "health of %s: %.1f -> %.1f (%+.1f)",
-                        ((Entity) entity).getName(), oldHealth, newHealth, -damage));
+                        entity.getName(), oldHealth, newHealth, -damage));
         if (entity == Entities.self()) {
             selfDamage += Math.max(0, damage);
             selfHealthNow = newHealth;
@@ -191,13 +218,12 @@ public class ApiTest implements SteinMod {
     }
 
     /** The test ends by kicking itself: checks the disconnect event. */
-    @Override
-    public void onDisconnected(String address, String reason) {
+    private void disconnected(String address, String reason) {
         if (!finished) {
             return;
         }
         check(
-                "onDisconnected: " + address + ", \"" + reason + "\"",
+                "ServerLeft: " + address + ", \"" + reason + "\"",
                 address != null && reason.contains(KICK_REASON));
         log.info("END: " + ok + " ok, " + failed + " failed");
     }
@@ -343,8 +369,8 @@ public class ApiTest implements SteinMod {
                         && !Screens.isOpen()
                         && Screens.kind(null) == Screens.Kind.NONE);
         Object b = Screens.button(0x5E999, 1, 2, 30, 20, "a");
-        List<Object> list = new ArrayList<>();
-        list.add(b);
+        List<GuiButton> list = new ArrayList<>();
+        list.add((GuiButton) b);
         Screens.setLabel(b, "b");
         check(
                 "Screens.button/buttonId/X/Y/findButton",
@@ -572,8 +598,7 @@ public class ApiTest implements SteinMod {
 
     // --- drawing: Render on the HUD, WorldRender and Mesh in the world ---
 
-    @Override
-    public void onOverlay(float partialTicks) {
+    private void overlay() {
         if (!drawTest) {
             return;
         }
@@ -602,8 +627,7 @@ public class ApiTest implements SteinMod {
         overlayFrames++;
     }
 
-    @Override
-    public void onRenderWorld(float partialTicks) {
+    private void world(float partialTicks) {
         if (!drawTest) {
             return;
         }
@@ -645,8 +669,7 @@ public class ApiTest implements SteinMod {
         return InventoryHelpers.find(s -> is(s, item), 0, 35);
     }
 
-    @Override
-    public void onTickEnd() {
+    private void tick() {
         Minecraft mc = Minecraft.getMinecraft();
         if (ticks < 0 || mc.thePlayer == null) {
             return;
