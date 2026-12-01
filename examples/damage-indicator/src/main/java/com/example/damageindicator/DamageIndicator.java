@@ -15,10 +15,10 @@ import dev.xavier.stein.loader.api.ModConfig;
 import dev.xavier.stein.loader.api.ModContext;
 import dev.xavier.stein.loader.api.Option;
 import dev.xavier.stein.loader.api.Page;
-import dev.xavier.stein.loader.api.Render;
 import dev.xavier.stein.loader.api.Screens;
 import dev.xavier.stein.loader.api.SteinMod;
 import dev.xavier.stein.loader.api.WorldRender;
+import dev.xavier.stein.loader.api.helpers.Colors;
 
 import net.minecraft.entity.Entity;
 
@@ -114,7 +114,7 @@ public final class DamageIndicator implements SteinMod {
         }
         long now = System.currentTimeMillis();
         long life = (long) (config.seconds * 1000);
-        int rgb = Option.rgb(config.color) | 0xFF000000;
+        int rgb = Colors.rgb(config.color) | 0xFF000000;
 
         // Through walls: the numbers must never hide behind blocks.
         WorldRender.throughWalls(
@@ -134,7 +134,7 @@ public final class DamageIndicator implements SteinMod {
                                 h.y() + age * 0.5,
                                 h.z(),
                                 1.2F,
-                                Render.alpha(rgb, fade),
+                                Colors.alpha(rgb, fade),
                                 false);
                     }
                 });

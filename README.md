@@ -431,7 +431,7 @@ there is no "draw before/after" event: describe the look instead (`EntityAppeara
 | World | `ItemModelSelect`, `BlockModelSelect`, `ArmorTexture`, `ParticleSpawn`, `SoundPlay` |
 | Entities | `NameLabelText`, `GameHitboxDraw`, `EntityHurt`, `EntityDeath`, `HealthChanged` |
 | Network | `ServerConnecting`, `ServerJoined`, `ServerLeft`, `PluginMessage.In/Out`, `PacketIn`, `PacketOut` |
-| Player actions | `AttackEntity`, `InteractEntity`, `InteractBlock`, `UseItem`, `WindowClick`, `SlotChanged`, `WindowItems`, `LivingUpdate.Pre/Post`, `SprintChange`, `MissPenalty`, `HitSlowdown` |
+| Player actions | `AttackEntity`, `InteractEntity`, `InteractBlock`, `UseItem`, `WindowClick`, `SlotChanged`, `WindowItems`, `LivingUpdate.Pre/Post`, `PlayerMove`, `SprintChange`, `MissPenalty`, `HitSlowdown` |
 
 The Javadoc of each class (in `stein-api-sources.jar`) has its contract: when it fires, on which thread, what you
 can change and what a cancel does.
@@ -442,42 +442,63 @@ The `on...` methods of `SteinMod` (`onTickEnd`, `onOverlay`, `onChat`...) still 
 mod overrides into a listener of the matching event, at your mod's priority. They will be removed in an announced
 version; new code should use `Events.on`. Where one has no event (`onHideEntity`, `onGhostEntity`, `onEntityColor`,
 `onRenderWorld`), the drawing descriptions replace it (`EntityAppearance`, `WorldDraw`). `onPage` and
-`configScreen` stay as they are.
+`configScreen` stay as they are, and so do `onSuspend` / `onResume` (a server turning your mod off). `onRelationsChanged`
+is gone: `Relations` is a helper now, and `Relations.onChange(listener)` replaces it.
 
 ## Services
 
 | Class | What for |
 |---|---|
-| `Keys.bind(name, key, category)` | a key of your mod in the Controls screen, keeping the player's choice; `consumeClick()`, `isDown()`, `hold(true)` (e.g. a sneak toggle with `Keys.game(GameKey.SNEAK)`). Also the raw keyboard and mouse: `isDown(key)`, `isShiftDown()`, `isMouseDown(b)`, and the current mouse event (`mouseButton`, `mousePressed`, `mouseWheel`) |
+| `Keys.bind(name, key, category)` | a key of your mod in the Controls screen, keeping the player's choice; `consumeClick()`, `isDown()`, `hold(true)` (e.g. a sneak toggle with `Keys.game(GameKey.SNEAK)`). Also the raw keyboard and mouse: `isDown(key)`, `isShiftDown()`, `isMouseDown(b)`, `click(b)`; the button and wheel of a mouse event come with the `MouseInput` and `ScreenMouse` events |
 | `Hud.register(element)` | a `HudElement` on the HUD grid: the player moves, scales and toggles it; you size and draw it |
-| `Page`, `Option` | your options on the Panel (`onPage`): toggles, cycles, colours, actions, lists, screens, sliders (`Option.slider`), key pickers (`Option.key`) |
+| `Page`, `Option` | your options on the Panel (`onPage`): toggles, cycles, colours, actions, lists, screens, sliders (`Option.slider`), key pickers (`Option.key`). They are declarations: the Panel reads and drives them (a colour option stores a game colour code; `Colors.rgb(code)` turns it into a colour) |
 | `Panel.open(parent, page)` | open the Panel on your page, e.g. from a button |
 | `Net.sendPayload(channel, bytes)` | a plugin message to the server |
 | `Net.set(proxy)` | route the connection (proxies) |
 | `Mods.isLoaded(id)`, `Mods.version(id)` | other mods |
-| `Inventory` | read the player inventory and the open window; move items with real clicks (`move`, `quickMove`, `swapHotbar`, `drop`, `equip`, `unequip`, raw `click`), open or closed inventory; slot rules (`accepts`, `room`, `isCraftingSlot`, `stacksWith`) — see below |
-| `Targeting` | who and what is on the crosshair line (`raycast`, every entity in order, the block that stops it; `raycast(query)` for longer looks with filters); plus the game's own `attack`, `swing` and `interact` |
-| `Gameplay` | switches that change how the game plays: sprint in all directions, no hit delay, sprint through the hit and no hit slowdown (Loader 0.1.25). Servers detect them: say so to the player and start them off |
+| `Inventory` | read the player inventory and the open window; real clicks (`pickup`, `quickMove`, `swapHotbar`, `drop`, raw `click`), open or closed inventory; slot rules (`accepts`, `isCraftingSlot`); close a container, resync — see below |
+| `Targeting` | what the game aims at (`pointedEntity`), its reach, and the game's own `attack`, `swing` and `interact` |
 | `Entities` | health, max health, absorption, armour and hurt time of any entity; `self()` is you; the players in the world (`players`, `player(nick)`), `name`, `distance`, `isInvisible`; every loaded entity (`all`), its `kind` (player, hostile, passive), `typeName`, and its position and yaw for the frame being drawn (`x`, `y`, `z`, `yaw` with `partialTicks`) |
-| `Stacks` | item stacks: `create("diamond_sword", 1, damage)` for previews, `id`, `is(stack, "bow")`, `name`, `count`, `damage` / `maxDamage`, `sameKind`; `Inventory.count(s -> Stacks.is(s, "arrow"))` sums the inventory |
-| `Effects` | active potion effects as API values (`Effects.of(entity)`), their translated `name` with the level and `durationText` |
-| `Terrain` | the loaded world for maps and radars: `height`, `isAir` / `isSolid` / `isWater`, `skyLight`, `hasSky`, spawners, and `color(x, y, z)` — the block as a detailed minimap paints it (texture average with the biome tint) — or the game's `mapColor` |
+| `Stacks` | item stacks: `create("diamond_sword", 1, damage)` for previews, `id`, `is(stack, "bow")`, `name`, `count`, `damage` / `maxDamage`, `sameKind`; `InventoryHelpers.count(s -> Stacks.is(s, "arrow"))` sums the inventory |
+| `Effects` | active potion effects as API values (`Effects.of(entity)`) and their translated `name` with the level (`EffectHelpers.durationText` writes the time left) |
+| `Terrain` | the loaded world for maps and radars: `height`, `isAir` / `isSolid` / `isWater`, `skyLight`, `hasSky`, and `color(x, y, z)` — the block as a detailed minimap paints it (texture average with the biome tint) — or the game's `mapColor` |
 | `ModContext.of(this)` | your mod's id, version, `log()`, `folder()`, `config(Type.class)` and `secrets()` — like Spigot's `JavaPlugin` |
 | `ModConfig<T>` | settings in `config/<id>.json`: field-by-field load (a bad value falls back to its default only), atomic save, `saveSoon()` |
 | `Secrets` | passwords and tokens outside the JSON; on Windows protected by the system (DPAPI) |
 | `Log.of(id)` | `[id] message` in the game log; `debug` with `-Dstein.debug=<id>` |
 | `Tasks`, `Http` | work off the game thread and back on it (`async`, `later`, `onGameThread`); `Http.getText` |
-| `Relations`, `Players` | who is ally / enemy / in your group, for every mod — see below; the Tab list, teams, groups, ping; `Players.list()` reads the whole Tab list in one pass (use it instead of asking nick by nick when drawing a list), plus the Tab `header`/`footer` and the list score |
-| `Render`, `WorldRender`, `Mesh`, `Blend` | 2D and 3D drawing without touching OpenGL — see Render and Drawing below (3D, lines, meshes and blend modes: Loader 0.1.24); also polygon fans, repeating textures (`texture(w, h, true)` + `drawFan`), items with your own count, effect icons, the Tab ping bars, player heads with the original skin on offline servers, text wrapping and the GUI size |
+| `Players` | the Tab list, teams, ping; `Players.list()` reads the whole Tab list in one pass (use it instead of asking nick by nick when drawing a list), plus the Tab `header`/`footer` and the list score. Groups and relations are helpers — see below |
+| `Render`, `WorldRender`, `Mesh`, `Blend` | 2D and 3D drawing without touching OpenGL — see Render and Drawing below; also polygon fans, repeating textures (`texture(w, h, true)` + `drawFan`), items with your own count, effect icons, the Tab ping bars, player heads with the original skin on offline servers, text wrapping (`wrap`, `trim`) and the GUI size |
 | `Server`, `Account` | the current server (normalised address, `connect`, `connectingAddress`, and whether it allows a feature: `allows("name")`, `restrictedBy`: the server decides, see below) |
 | `Lang.tr(key, args)` | your `assets/<id>/lang/*.lang` in the player's language (English as fallback); also `ctx.tr(...)` |
-| `Chat` | a line in the chat only for the player (`print`), the action bar, sending as the player (`send`, goes through `onSendChat`), reading and making text components |
-| `Screens` | which screen is open (`kind`: menu, multiplayer, disconnected, inventory, container…), its size, and the game's buttons (`button`, `buttonId`, `setLabel`) for `onGuiInit` / `onGuiAction` |
+| `Chat` | a line in the chat only for the player (`print`), the action bar, sending as the player (`send`, goes through `ChatSend`); the Stein chat's own message store (the game's is replaced, so a mixin into GuiNewChat does not reach it): read, remove, highlight, filter, limit, the message under the mouse, the input field. Making and reading text components: `ChatText` |
+| `Screens` | which screen is open (`kind`: menu, multiplayer, disconnected, inventory, container…), its size, and the game's buttons (`button`, `buttonId`, `setLabel`) for `ScreenInit` / `ScreenAction` |
 | `Game.fps()`, `fpsLimit()`, `refreshRate()` | the F3 FPS, the frame limit and the monitor refresh rate |
 | `Game.partialTicks()`, `Game.itemData(stack)`, … | small helpers — see the Javadoc |
 
 Everything added in Loader library **0.1.16** (players get it with Stein Loader 0.1.23) is `@Experimental`: a mod using it
 sets `"loader": "0.1.16"`.
+
+### Helpers
+
+`dev.xavier.stein.loader.api.helpers` (in the same Loader API jar, `@Experimental(since = "0.2.0")`) holds what many
+mods write on top of the API. The module is compiled **only against the public API and the game** — the build gives it
+nothing else — so every helper is something your own mod could write with events, descriptions and mixins; read their
+sources (`stein-loader-api-named-sources.jar`) as examples. A helper that needs an event registers its listener the first
+time you use it, so an unused helper costs nothing. They are shared by every mod: one `Gameplay`, one click queue, one
+`Relations`.
+
+| Helper | What for |
+|---|---|
+| `Gameplay` | switches that change how the game plays: sprint in all directions, no hit delay, sprint through the hit, no hit slowdown, no double-tap sprint, `stopSprinting`. Built on `MissPenalty`, `HitSlowdown` and `PlayerMove`. Servers detect them: say so to the player and start them off |
+| `ClickQueue` | inventory clicks spread over the ticks (one per tick, owners taking turns, dropped if the window changes) |
+| `VirtualContainer` | `openNext(ms)`: the next container the server opens stays open without a screen; `hideScreen()` |
+| `InventoryHelpers` | `count`, `find`, `firstEmpty`, `room`, `stacksWith`, `armorPiece`, `armorValue`, `move`, `equip`, `unequip` |
+| `Relations`, `Relation`, `PlayerGroups` | allies and enemies for every mod (see Relations); a player's group; `isValidNick` |
+| `Raycast` | every entity on the line of aim, with options (see Targeting) |
+| `ChatText` | text components: `text`, `plain`, `formatted`, `append`, `toJson` / `fromJson`, `clickAction` / `clickValue` |
+| `Colors` | `alpha`, `mix`, and the game's colour codes: `rgb(code)`, `fmt(code)`, `colorName(code)`, `CODES` |
+| `EffectHelpers`, `ScreenHelpers`, `TerrainHelpers`, `WorldRenderHelpers` | `durationText`, `findButton`, `forEachSpawner`, `entityBox` / `entityOutline` |
 
 ### Your mod's context
 
@@ -502,16 +523,17 @@ public final class MyMod implements SteinMod {
 
 ### Relations
 
-One place, shared by all mods, for who is who. It holds data and events only: nothing here protects, hides or paints
-anyone — that is up to whoever asks.
+One place, shared by all mods, for who is who (a helper: `dev.xavier.stein.loader.api.helpers.Relations`). It holds
+data and notices only: nothing here protects, hides or paints anyone — that is up to whoever asks.
 
 - **Ask:** `Relations.of(nick or entity)` → `SELF`, `GROUP` (your own group), `ALLY`, `ENEMY`, `NEUTRAL` or `NONE`
   (nobody says anything). `Relations.color(relation)` is the colour the player chose for it.
 - **Say:** `Relations.setPlayer(source, nick, relation)`, `setGroup(source, name, relation)` — `source` is usually your
   mod id, so `clear(source)` removes only what is yours. A group is any name (clan, team, guild).
-- **Decide by yourself:** `Relations.register(source, (nick, group) -> relation or null)`. `Players.groupResolver(source,
-  nick -> group, "" for none, or null)` tells what group a player is in on a server with its own convention.
-- `onRelationsChanged()` arrives at the end of a tick in which anything changed.
+- **Decide by yourself:** `Relations.register(source, (nick, group) -> relation or null)`. `PlayerGroups.groupResolver(source,
+  nick -> group, "" for none, or null)` tells what group a player is in on a server with its own convention;
+  `PlayerGroups.group(nick)` is the group (by default the bracketed tag of the team prefix or the Tab name).
+- `Relations.onChange(listener)` runs at the end of a tick in which anything changed.
 
 A mod that marks allies and enemies (lists, clans, URL feeds and colours) is a provider; the HUD only asks.
 
@@ -536,24 +558,24 @@ OpenGL, `GlStateManager` or `Tessellator` directly will not.
 **2D, in `Render`** (HUD elements, `onOverlay`, screens). Besides shapes, text, items and textures, it draws
 `Render.line` and `Render.polyline` (thick lines, a chart or a path), `Render.rectOutline`, `Render.gradient`
 (vertical or horizontal), `Render.arc` (cooldowns, progress rings), `Render.mesh` and `Render.blend(Blend, () -> ...)`.
-`Render.Texture.smooth` picks linear instead of nearest filtering. Colors are ARGB; `Render.alpha(argb, 0.5f)` scales the alpha.
+`Render.Texture.smooth` picks linear instead of nearest filtering. Colors are ARGB; `Colors.alpha(argb, 0.5f)` scales the
+alpha and `Colors.mix` blends two.
 
-**3D, in `WorldRender`**, called from `onRenderWorld`. You give **world coordinates** (the Loader handles the camera and
-`partialTicks`; `WorldRender.cameraX/Y/Z`, `distance` and `partialTicks` are there if you need them) and **sizes in
-blocks**. `push(x, y, z)` / `rotate` / `scale` / `pop` open a local space, so a shape can be built around its own origin.
-`blockOutline`, `entityOutline` and `boxOutline` draw edges; `box`, `block`, `entityBox`, `quad`, `triangle`, `circle`,
-`ring` and `beam` draw solids; `label` (text) and `image` (an icon) always face the camera. Normally things hide behind
-blocks; wrap the call in `WorldRender.throughWalls(() -> ...)` for markers that must never hide.
+**3D, in `WorldRender`**, called from a `WorldDraw` layer (`WorldDraw.register(Layer.AFTER_TRANSLUCENT, pt -> ...)`;
+`AFTER_TRANSLUCENT` is where the older `onRenderWorld` drew). You give **world coordinates** (the Loader handles the
+camera; `WorldRender.cameraX/Y/Z` and `distance` are there if you need them, the drawer gets `partialTicks`) and **sizes
+in blocks**. `push(x, y, z)` / `rotate` / `scale` / `pop` open a local space, so a shape can be built around its own
+origin. `blockOutline` and `boxOutline` draw edges; `box`, `block`, `quad`, `triangle`, `circle`, `ring` and `beam` draw
+solids; `entityBounds` gives an entity's box where it is drawn this frame (`WorldRenderHelpers.entityOutline` and
+`entityBox` draw it); `label` (text) and `image` (an icon) always face the camera. Normally things hide behind blocks;
+wrap the call in `WorldRender.throughWalls(() -> ...)` for markers that must never hide.
 
 ```java
-@Override
-public void onRenderWorld(float pt) {
-    // The block you look at, outlined through walls, with a label over it.
-    WorldRender.throughWalls(() -> {
-        WorldRender.blockOutline(x, y, z, 0.02, 0xFF55FFFF);
-        WorldRender.label("Chest", x + 0.5, y + 1.4, z + 0.5, 1, 0xFFFFFFFF);
-    });
-}
+// The block you look at, outlined through walls, with a label over it.
+WorldDraw.register(WorldDraw.Layer.AFTER_TRANSLUCENT, pt -> WorldRender.throughWalls(() -> {
+    WorldRender.blockOutline(x, y, z, 0.02, 0xFF55FFFF);
+    WorldRender.label("Chest", x + 0.5, y + 1.4, z + 0.5, 1, 0xFFFFFFFF);
+}));
 ```
 
 **`Mesh`**: geometry built once and drawn many times, in 2D (`Render.mesh`) or 3D (`WorldRender.mesh`), at any
@@ -567,7 +589,7 @@ Mesh arrow = Mesh.builder(Mesh.Primitive.TRIANGLES, Mesh.Format.COLOR)
         .vertex(-0.5, 0, 0).color(0xFFFF5555)
         .vertex(0.5, 0, 0).color(0xFFFF5555)
         .build();
-// later, in onRenderWorld: WorldRender.mesh(arrow, x, y, z);
+// later, in a WorldDraw layer: WorldRender.mesh(arrow, x, y, z);
 ```
 
 **`Blend`** modes, for `Render.blend` and `WorldRender.blend`: `NORMAL`, `ADDITIVE` (glows, beams), `MULTIPLY`
@@ -586,29 +608,30 @@ closed); it is what the game's click uses, and it changes from window to window.
 position in the player's inventory: 0-8 hotbar, 9-35 main, 36-39 armour (36 boots … 39 helmet). `slotOf(index)` and
 `inventoryIndexOf(slot)` translate.
 
-Reading is free. Every action (`move`, `equip`, `click`…) is a real click (`PlayerControllerMP.windowClick`): the
+Reading is free. Every action (`pickup`, `quickMove`, `click`, and the helpers' `InventoryHelpers.move` / `equip` /
+`unequip`, `ClickQueue`…) is a real click (`PlayerControllerMP.windowClick`): the
 server gets the same packet a player's click sends. Keep actions for what the player asked for, one at a time — a
 button, a key — and not for automating play: many servers forbid that, and they watch click speed.
 
 ```java
 // How many arrows you carry, next to the bow on the HUD (a HudElement's layout/draw).
-int arrows = Inventory.count(s -> Stacks.is(s, "arrow"));
+int arrows = InventoryHelpers.count(s -> Stacks.is(s, "arrow"));
 Render.item(Stacks.create("arrow", 1, 0), 0, 0, false, String.valueOf(arrows));
 ```
 
 ### Targeting
 
-`Targeting.pointedEntity()` is what the game is aiming at. `Targeting.raycast()` lists every entity on the crosshair
+`Targeting.pointedEntity()` is what the game is aiming at. The helper `Raycast.of()` lists every entity on the crosshair
 line within attack reach (3 blocks, 6 in creative), nearest first, and `Ray.blockDistance` is where the line hits a
-block (with `blockId` and `blockX/Y/Z`: which block, and where). For looking farther, `raycast(query)` takes options:
+block (with `blockId` and `blockX/Y/Z`: which block, and where). For looking farther, `Raycast.of(query)` takes options:
 a reach, `living()` for living entities only, a bigger `margin` around each entity (easier to point at something far
-away), blocks the line goes through (`passThrough(Targeting.FOLIAGE)`, `Targeting.GLASS`, or your own ids), and
+away), blocks the line goes through (`passThrough(Raycast.FOLIAGE)`, `Raycast.GLASS`, or your own ids), and
 `cutAtBlock()`.
 
 ```java
 // "What am I looking at": name and health of the living thing on the crosshair, up to 32 blocks, seeing through leaves.
-Targeting.Hit hit = Targeting.raycast(Targeting.query()
-        .reach(32).living().margin(0.3).passThrough(Targeting.FOLIAGE)).first();
+Raycast.Hit hit = Raycast.of(Raycast.query()
+        .reach(32).living().margin(0.3).passThrough(Raycast.FOLIAGE)).first();
 if (hit != null) {
     String line = Entities.displayName(hit.entity) + " §c" + Math.round(Entities.health(hit.entity)) + " ❤";
     Render.text(line, 0, 0, 0xFFFFFFFF, true);
@@ -617,19 +640,18 @@ if (hit != null) {
 
 ### Damage
 
-`onEntityHurt` fires when anyone you can see takes a hit — it is the server's "hurt" signal, the one behind the red
-flash — and `onHealthChanged` tells how much, from the health the server syncs (yours always; others' only if the
+`EntityHurt` fires when anyone you can see takes a hit — it is the server's "hurt" signal, the one behind the red
+flash — and `HealthChanged` tells how much, from the health the server syncs (yours always; others' only if the
 server sends it — many servers send full health for everyone). `Entities` reads health, absorption and armour.
 
 ```java
-// Damage indicator: remember each hit, draw it over the entity for a second (in onRenderWorld).
-@Override
-public void onHealthChanged(Object entity, float oldHealth, float newHealth, float oldAbs, float newAbs) {
-    float damage = (oldHealth + oldAbs) - (newHealth + newAbs);
+// Damage indicator: remember each hit, draw it over the entity for a second (in a WorldDraw layer).
+Events.on(HealthChanged.class, e -> {
+    float damage = (e.oldHealth() + e.oldAbsorption()) - (e.newHealth() + e.newAbsorption());
     if (damage > 0) {
-        hits.add(new Hit(entity, damage, System.currentTimeMillis()));
+        hits.add(new Hit(e.entity(), damage, System.currentTimeMillis()));
     }
-}
+});
 ```
 
 ### Talking to another mod

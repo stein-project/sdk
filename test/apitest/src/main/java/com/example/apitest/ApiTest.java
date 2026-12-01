@@ -21,10 +21,7 @@ import dev.xavier.stein.loader.api.Log;
 import dev.xavier.stein.loader.api.Mesh;
 import dev.xavier.stein.loader.api.ModConfig;
 import dev.xavier.stein.loader.api.ModContext;
-import dev.xavier.stein.loader.api.Option;
 import dev.xavier.stein.loader.api.Players;
-import dev.xavier.stein.loader.api.Relation;
-import dev.xavier.stein.loader.api.Relations;
 import dev.xavier.stein.loader.api.Render;
 import dev.xavier.stein.loader.api.Screens;
 import dev.xavier.stein.loader.api.Secrets;
@@ -35,6 +32,14 @@ import dev.xavier.stein.loader.api.Targeting;
 import dev.xavier.stein.loader.api.Tasks;
 import dev.xavier.stein.loader.api.Terrain;
 import dev.xavier.stein.loader.api.WorldRender;
+import dev.xavier.stein.loader.api.helpers.ChatText;
+import dev.xavier.stein.loader.api.helpers.EffectHelpers;
+import dev.xavier.stein.loader.api.helpers.InventoryHelpers;
+import dev.xavier.stein.loader.api.helpers.PlayerGroups;
+import dev.xavier.stein.loader.api.helpers.Raycast;
+import dev.xavier.stein.loader.api.helpers.Relation;
+import dev.xavier.stein.loader.api.helpers.Relations;
+import dev.xavier.stein.loader.api.helpers.ScreenHelpers;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.entity.Entity;
@@ -62,9 +67,8 @@ public class ApiTest implements SteinMod {
     private static final String KICK_REASON = "end of apitest";
 
     /** The A key (LWJGL key code), for the key picker test. */
-    private static final int KEY_A = 30;
-
     private final ModContext ctx = ModContext.of(this);
+
     private final Log log = ctx.log();
 
     private int ticks = -1;
@@ -186,11 +190,6 @@ public class ApiTest implements SteinMod {
         }
     }
 
-    @Override
-    public void onRelationsChanged() {
-        relationsEvents++;
-    }
-
     /** The test ends by kicking itself: checks the disconnect event. */
     @Override
     public void onDisconnected(String address, String reason) {
@@ -269,6 +268,7 @@ public class ApiTest implements SteinMod {
     // --- relations, server, account ---
 
     private void checkRelations() {
+        Relations.onChange(() -> relationsEvents++);
         String self = Players.self();
         check(
                 "Players.self is in the Tab list (" + Players.online().size() + " players)",
@@ -288,7 +288,7 @@ public class ApiTest implements SteinMod {
                     "other player: "
                             + other
                             + ", group "
-                            + Players.group(other)
+                            + PlayerGroups.group(other)
                             + ", ping "
                             + Players.ping(other)
                             + ", relation "
@@ -329,12 +329,12 @@ public class ApiTest implements SteinMod {
     // --- chat, screens, keys, entities, inventory rules ---
 
     private void checkGameApi() {
-        Object c = Chat.text("§ahi");
+        Object c = ChatText.text("§ahi");
         check(
                 "Chat.text/plain/formatted",
-                "hi".equals(Chat.plain(c))
-                        && Chat.formatted(c).contains("§a")
-                        && Chat.plain("not a component").isEmpty());
+                "hi".equals(ChatText.plain(c))
+                        && ChatText.formatted(c).contains("§a")
+                        && ChatText.plain("not a component").isEmpty());
         Chat.print("§7[apitest] Chat.print");
         Chat.actionBar("apitest: Chat.actionBar");
         check(
@@ -351,7 +351,7 @@ public class ApiTest implements SteinMod {
                 Screens.buttonId(b) == 0x5E999
                         && Screens.buttonX(b) == 1
                         && Screens.buttonY(b) == 2
-                        && Screens.findButton(list, 0x5E999) == b
+                        && ScreenHelpers.findButton(list, 0x5E999) == b
                         && Screens.buttonId("x") == -1);
 
         Keys.Binding sprint = Keys.game(Keys.GameKey.SPRINT);
@@ -400,12 +400,12 @@ public class ApiTest implements SteinMod {
                 Inventory.accepts(6, chest) && !Inventory.accepts(5, chest));
         check(
                 "Inventory.room for the apples (10 -> 54 more fit)",
-                Inventory.room(Inventory.slotOf(6)) == 54);
+                InventoryHelpers.room(Inventory.slotOf(6)) == 54);
         check(
                 "Inventory.stacksWith",
-                Inventory.stacksWith(apples, apples)
-                        && !Inventory.stacksWith(apples, chest)
-                        && !Inventory.stacksWith(null, null));
+                InventoryHelpers.stacksWith(apples, apples)
+                        && !InventoryHelpers.stacksWith(apples, chest)
+                        && !InventoryHelpers.stacksWith(null, null));
         checkHudApi();
     }
 
@@ -420,15 +420,17 @@ public class ApiTest implements SteinMod {
                         && Stacks.maxDamage(sword) == 1561
                         && Stacks.isDamageable(sword)
                         && Stacks.create("does_not_exist", 1, 0) == null);
-        check("Inventory.count(apple) = 10", Inventory.count(s -> Stacks.is(s, "apple")) == 10);
+        check(
+                "InventoryHelpers.count(apple) = 10",
+                InventoryHelpers.count(s -> Stacks.is(s, "apple")) == 10);
         Effects.Effect speed = new Effects.Effect(1, 1, 90 * 20, false);
         check(
                 "Effects.name/durationText ("
                         + Effects.name(speed)
                         + " "
-                        + Effects.durationText(speed)
+                        + EffectHelpers.durationText(speed)
                         + ")",
-                "1:30".equals(Effects.durationText(speed))
+                "1:30".equals(EffectHelpers.durationText(speed))
                         && Effects.name(speed).endsWith("II")
                         && Effects.hasIcon(1)
                         && !Effects.hasIcon(6));
@@ -471,15 +473,15 @@ public class ApiTest implements SteinMod {
                 Game.fps() > 0 && Game.fpsLimit() >= 0);
     }
 
-    /** Targeting.query: leaves that stop the ray or not, living only, margin, cut at the block. */
+    /** Raycast.query: leaves that stop the ray or not, living only, margin, cut at the block. */
     private void checkRaycastQuery() {
         Object me = Entities.self();
         int x = (int) Math.floor(Entities.x(me, 1));
         int y = (int) Math.floor(Entities.y(me, 1));
         int z = (int) Math.floor(Entities.z(me, 1));
-        Targeting.Ray plain = Targeting.raycast(Targeting.query().reach(6));
+        Raycast.Ray plain = Raycast.of(Raycast.query().reach(6));
         check(
-                "raycast(query): stops at the leaves ("
+                "Raycast.of(query): stops at the leaves ("
                         + plain.blockId
                         + " at "
                         + plain.blockX
@@ -493,29 +495,24 @@ public class ApiTest implements SteinMod {
                         && plain.blockY == y + 1
                         && plain.first() == null
                         && !plain.hits.isEmpty());
-        Targeting.Ray through =
-                Targeting.raycast(
-                        Targeting.query().reach(6).living().passThrough(Targeting.FOLIAGE));
-        Targeting.Hit villager = through.first();
+        Raycast.Ray through =
+                Raycast.of(Raycast.query().reach(6).living().passThrough(Raycast.FOLIAGE));
+        Raycast.Hit villager = through.first();
         check(
-                "raycast(query): FOLIAGE lets it through and living() finds the villager ("
+                "Raycast.of(query): FOLIAGE lets it through and living() finds the villager ("
                         + (villager == null ? "nobody" : Entities.typeName(villager.entity))
                         + ")",
                 villager != null
                         && "Villager".equals(Entities.typeName(villager.entity))
                         && through.blockId == null);
         check(
-                "raycast(query): cutAtBlock drops whoever is behind",
-                Targeting.raycast(Targeting.query().reach(6).cutAtBlock()).hits.isEmpty());
-        Targeting.Hit wide =
-                Targeting.raycast(
-                                Targeting.query()
-                                        .reach(6)
-                                        .passThrough(Targeting.FOLIAGE)
-                                        .margin(0.3))
+                "Raycast.of(query): cutAtBlock drops whoever is behind",
+                Raycast.of(Raycast.query().reach(6).cutAtBlock()).hits.isEmpty());
+        Raycast.Hit wide =
+                Raycast.of(Raycast.query().reach(6).passThrough(Raycast.FOLIAGE).margin(0.3))
                         .first();
         check(
-                "raycast(query): a 0.3 margin hits closer ("
+                "Raycast.of(query): a 0.3 margin hits closer ("
                         + (wide == null ? "-" : String.format("%.2f", wide.distance))
                         + " < "
                         + (villager == null ? "-" : String.format("%.2f", villager.distance))
@@ -536,35 +533,6 @@ public class ApiTest implements SteinMod {
                 "Render.trim",
                 "abc".equals(Render.trim("abcdef", Render.textWidth("abc")))
                         && Render.trim("abc", 1000).equals("abc"));
-    }
-
-    // --- Panel options, without a screen ---
-
-    private double sliderValue = 2;
-    private int keyValue;
-
-    private void checkOptions() {
-        Option.Slider s =
-                Option.slider("Radius", 0, 10, 0.5, () -> sliderValue, v -> sliderValue = v, null);
-        s.set(3.26);
-        boolean snapped = sliderValue == 3.5;
-        s.setFraction(2);
-        boolean top = sliderValue == 10;
-        s.click(false);
-        boolean down = sliderValue == 9.5 && (s.value().equals("9,50") || s.value().equals("9.50"));
-        check("Option.slider: step, limit, click (" + s.value() + ")", snapped && top && down);
-        Option.Key k = Option.key("Key", () -> keyValue, v -> keyValue = v);
-        k.click(true);
-        boolean waiting = k.isListening();
-        boolean used = k.keyPressed(KEY_A);
-        boolean saved = keyValue == KEY_A && !k.isListening() && k.value().equals("A");
-        k.click(true);
-        k.keyPressed(Keys.KEY_ESCAPE);
-        boolean escape = keyValue == KEY_A;
-        k.click(false);
-        check(
-                "Option.key: waits, saves, Esc gives up, right click clears",
-                waiting && used && saved && escape && keyValue == 0);
     }
 
     // --- Java 25 features the Loader must let through when it adapts the mod ---
@@ -674,7 +642,7 @@ public class ApiTest implements SteinMod {
     }
 
     private static int index(Object item) {
-        return Inventory.find(s -> is(s, item), 0, 35);
+        return InventoryHelpers.find(s -> is(s, item), 0, 35);
     }
 
     @Override
@@ -715,8 +683,10 @@ public class ApiTest implements SteinMod {
                 Object chestplate = Inventory.stack(index(Items.diamond_chestplate));
                 check(
                         "armorPiece(chestplate) = CHESTPLATE",
-                        Inventory.armorPiece(chestplate) == Inventory.CHESTPLATE);
-                check("armorValue(diamond chestplate) = 8", Inventory.armorValue(chestplate) == 8);
+                        InventoryHelpers.armorPiece(chestplate) == Inventory.CHESTPLATE);
+                check(
+                        "armorValue(diamond chestplate) = 8",
+                        InventoryHelpers.armorValue(chestplate) == 8);
                 check(
                         "slotOf/inventoryIndexOf round trip (hotbar 0 = slot 36)",
                         Inventory.slotOf(0) == 36 && Inventory.inventoryIndexOf(36) == 0);
@@ -725,15 +695,15 @@ public class ApiTest implements SteinMod {
                         Inventory.slotOf(Inventory.ARMOR_START + Inventory.HELMET) == 5);
                 check(
                         "equip(chestplate) with the inventory closed",
-                        Inventory.equip(index(Items.diamond_chestplate)));
-                check("equip(helmet)", Inventory.equip(index(Items.iron_helmet)));
+                        InventoryHelpers.equip(index(Items.diamond_chestplate)));
+                check("equip(helmet)", InventoryHelpers.equip(index(Items.iron_helmet)));
             }
             case 3 -> {
                 check(
                         "chestplate on",
                         is(Inventory.armor(Inventory.CHESTPLATE), Items.diamond_chestplate));
                 check("helmet on", is(Inventory.armor(Inventory.HELMET), Items.iron_helmet));
-                check("unequip(helmet)", Inventory.unequip(Inventory.HELMET));
+                check("unequip(helmet)", InventoryHelpers.unequip(Inventory.HELMET));
             }
             case 4 -> {
                 check(
@@ -742,7 +712,7 @@ public class ApiTest implements SteinMod {
                 int apple = index(Items.apple);
                 check(
                         "move(apples -> hotbar 5)",
-                        Inventory.move(Inventory.slotOf(apple), Inventory.slotOf(5)));
+                        InventoryHelpers.move(Inventory.slotOf(apple), Inventory.slotOf(5)));
             }
             case 5 -> {
                 check("apples in hotbar 5", is(Inventory.stack(5), Items.apple));
@@ -773,7 +743,7 @@ public class ApiTest implements SteinMod {
                 check("openInventory: screen open", Inventory.isScreenOpen());
                 check(
                         "move with the inventory open (apples 5 -> 6)",
-                        Inventory.move(Inventory.slotOf(5), Inventory.slotOf(6)));
+                        InventoryHelpers.move(Inventory.slotOf(5), Inventory.slotOf(6)));
             }
             case 8 -> {
                 check(
@@ -790,7 +760,6 @@ public class ApiTest implements SteinMod {
                 check(
                         "Java 25 in the mod: record, sealed, pattern switch, text block, var",
                         java25());
-                checkOptions();
                 // Damage: the player and a villager summoned now. The hit comes in the next step:
                 // in this tick the villager has not reached the client yet.
                 Chat.send("/summon Villager ~ ~ ~2");
@@ -850,7 +819,7 @@ public class ApiTest implements SteinMod {
                         Boolean.FALSE.equals(asyncOnGameThread) && asyncBackOnGameThread);
                 check("Tasks.later ran", laterRan);
                 check("Http.getText (" + httpLength + " characters)", httpLength > 0);
-                check("onRelationsChanged arrived (" + relationsEvents + "x)", relationsEvents > 0);
+                check("Relations.onChange arrived (" + relationsEvents + "x)", relationsEvents > 0);
                 check(
                         "Render drew on the HUD without errors (" + overlayFrames + " frames)",
                         overlayFrames > 0);
@@ -891,7 +860,7 @@ public class ApiTest implements SteinMod {
 
     /** The plain raycast against the game's own aim, and a manual hit. */
     private void checkRaycast() {
-        Targeting.Ray ray = Targeting.raycast(40);
+        Raycast.Ray ray = Raycast.of(40);
         log.info(
                 "attack reach "
                         + Targeting.attackReach()
@@ -902,18 +871,18 @@ public class ApiTest implements SteinMod {
         double last = -1;
         boolean sorted = true;
         for (int i = 0; i < ray.hits.size(); i++) {
-            Targeting.Hit h = ray.hits.get(i);
+            Raycast.Hit h = ray.hits.get(i);
             sorted &= h.distance >= last;
             last = h.distance;
             if (i < 4) {
                 log.info(String.format("  %.2f  %s", h.distance, ((Entity) h.entity).getName()));
             }
         }
-        check("raycast in order of distance", sorted);
+        check("Raycast.of in order of distance", sorted);
         Object aim = Targeting.pointedEntity();
-        Targeting.Hit first = Targeting.raycast().first();
+        Raycast.Hit first = Raycast.of().first();
         check(
-                "raycast() matches the game's aim ("
+                "Raycast.of() matches the game's aim ("
                         + (aim == null ? "nobody" : ((Entity) aim).getName())
                         + ")",
                 aim == null ? first == null : first != null && first.entity == aim);
