@@ -407,9 +407,11 @@ public final class MyMod implements SteinMod {
 - **Order.** Lower priority runs first. `Events.on(type, listener)` takes your mod's `"priority"` (steinmod.json,
   default 1000); `Events.on(type, priority, listener)` sets one for that listener. Equal priorities run in mod id
   order, then in registration order. The Lens (the Bridge's visual options) listens at `Events.LENS_PRIORITY` (0).
-- **Ownership.** A listener belongs to the mod that registered it (register from your mod's constructor or its own
-  callbacks). When your mod is turned off — by the player, by a server, or because one of its mixins failed — its
-  listeners stop, and their time counts for your mod in F3 and in the profiler.
+- **Ownership.** A listener belongs to the mod that registered it: from your mod's constructor, its callbacks or its
+  own listeners, it is yours. When your mod is turned off — by the player, by a server, or because one of its mixins
+  failed — its listeners stop (and start again when it is back on), and their time counts for your mod in F3 and in the
+  Profiler. A constructor that throws leaves nothing registered behind. Drawing descriptions are owned the same way
+  (see Drawing).
 - **Removing.** `Events.on` returns a `Subscription`; `remove()` takes the listener back from the next firing.
 - **Cost.** A point nobody listens to costs nothing. The event object is reused for every firing: keep it only for
   the call, and do not allocate in the per-frame and per-entity ones (`FovCompute`, `NameLabelText`, `ChatRowDraw`).
@@ -451,11 +453,12 @@ is gone: `Relations` is a helper now, and `Relations.onChange(listener)` replace
 |---|---|
 | `Keys.bind(name, key, category)` | a key of your mod in the Controls screen, keeping the player's choice; `consumeClick()`, `isDown()`, `hold(true)` (e.g. a sneak toggle with `Keys.game(GameKey.SNEAK)`). Also the raw keyboard and mouse: `isDown(key)`, `isShiftDown()`, `isMouseDown(b)`, `click(b)`; the button and wheel of a mouse event come with the `MouseInput` and `ScreenMouse` events |
 | `Hud.register(element)` | a `HudElement` on the HUD grid: the player moves, scales and toggles it; you size and draw it |
-| `Page`, `Option` | your options on the Panel (`onPage`): toggles, cycles, colours, actions, lists, screens, sliders (`Option.slider`), key pickers (`Option.key`). They are declarations: the Panel reads and drives them (a colour option stores a game colour code; `Colors.rgb(code)` turns it into a colour) |
+| `Page`, `Option` | your options on the Panel (`onPage`): toggles, cycles, colours, actions, lists, screens, sliders (`Option.slider`), key pickers (`Option.key`). They are declarations: the Panel reads and drives them (a colour option stores a game colour code; `Colors.rgb(code)` turns it into a colour). `Option.action(label, () -> text, run)` shows a right-hand text read on every draw (a countdown, "Running...", the last result) |
 | `Panel.open(parent, page)` | open the Panel on your page, e.g. from a button |
 | `Net.sendPayload(channel, bytes)` | a plugin message to the server |
 | `Net.set(proxy)` | route the connection (proxies) |
 | `Mods.isLoaded(id)`, `Mods.version(id)` | other mods |
+| `Mods.isActive(id)`, `Mods.caller()` | whether a mod runs now (not turned off by the player, a server or a failed mixin; no allocation, fine every tick), and which mod is calling your code (walks the stack: call it when a mod asks for something, not every frame). For shared code that keeps something per mod: remember `caller()` with the request and ignore it while `isActive` is false |
 | `Inventory` | read the player inventory and the open window; real clicks (`pickup`, `quickMove`, `swapHotbar`, `drop`, raw `click`), open or closed inventory; slot rules (`accepts`, `isCraftingSlot`); close a container, resync — see below |
 | `Targeting` | what the game aims at (`pointedEntity`), its reach, and the game's own `attack`, `swing` and `interact` |
 | `Entities` | health, max health, absorption, armour and hurt time of any entity; `self()` is you; the players in the world (`players`, `player(nick)`), `name`, `distance`, `isInvisible`; every loaded entity (`all`), its `kind` (player, hostile, passive), `typeName`, and its position and yaw for the frame being drawn (`x`, `y`, `z`, `yaw` with `partialTicks`) |
@@ -485,8 +488,10 @@ sets `"loader": "0.1.16"`.
 mods write on top of the API. The module is compiled **only against the public API and the game** — the build gives it
 nothing else — so every helper is something your own mod could write with events, descriptions and mixins; read their
 sources (`stein-loader-api-named-sources.jar`) as examples. A helper that needs an event registers its listener the first
-time you use it, so an unused helper costs nothing. They are shared by every mod: one `Gameplay`, one click queue, one
-`Relations`.
+time you use it, so an unused helper costs nothing. They are shared by every mod (one `Gameplay`, one click queue, one
+`Relations`) and belong to none: turning a mod off does not stop a helper for the others. Each helper remembers which
+mod asked for what (`Mods.caller()`) and ignores the requests of a mod while it is off (`Mods.isActive(id)`) — the same
+two calls your own shared library can use.
 
 | Helper | What for |
 |---|---|
@@ -590,6 +595,11 @@ Mesh arrow = Mesh.builder(Mesh.Primitive.TRIANGLES, Mesh.Format.COLOR)
 
 **`Blend`** modes, for `Render.blend` and `WorldRender.blend`: `NORMAL`, `ADDITIVE` (glows, beams), `MULTIPLY`
 (darken), `SCREEN` (lighten softly).
+
+**Ownership.** Every description you register (`WorldDraw` layers, `EntityAppearance`,
+`NameLabelDecor`, `ItemAppearance`, `FogParams`, `SkyColor`, `BlockHighlight`, `BlockModelRule`) belongs to your mod,
+like a listener: while your mod is off it stops applying and drawing — nothing to unregister in `onSuspend` — and the
+time it takes counts for your mod in F3 and in the Profiler. `Registration.remove()` takes it back for good.
 
 **Not supported:** custom shaders, stencil, points, GL line width (use `Render.line` or `Render.polyline`), your own display
 lists or VBOs, and direct OpenGL, `GlStateManager` or `Tessellator` calls — under Stein GFX they may draw nothing.
