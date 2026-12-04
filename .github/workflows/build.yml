@@ -42,7 +42,7 @@ jobs:
         run: ./gradlew fetchMinecraft
       - name: The Loader's API
         working-directory: loader
-        run: ./gradlew apiJar apiSourcesJar -Pstein.mcDir=${{ github.workspace }}/bridge/build/mc
+        run: ./gradlew loaderNamedJar loaderApiNamedJar loaderNamedSourcesJar loaderApiNamedSourcesJar apiJar apiSourcesJar -Pstein.mcDir=${{ github.workspace }}/bridge/build/mc
       - name: Build and check
         working-directory: sdk
         run: ./gradlew build templateTest pluginTest
