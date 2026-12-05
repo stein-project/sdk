@@ -1,5 +1,5 @@
 plugins {
-    id 'dev.xavier.stein.mod' version '0.2.9'
+    id 'dev.xavier.stein.mod' version '0.3.0'
 }
 
 // ./gradlew build        -> build/libs/ExampleMod.steinmod

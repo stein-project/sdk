@@ -79,11 +79,11 @@ pluginManagement {
 
 // build.gradle
 plugins {
-    id 'dev.xavier.stein.mod' version '0.2.9'
+    id 'dev.xavier.stein.mod' version '0.3.0'
 }
 
 stein {                                          // all optional
-    sdkVersion = '0.2.9'                         // the stein-sdk.jar release to use (default: the plugin's version)
+    sdkVersion = '0.3.0'                         // the stein-sdk.jar release to use (default: the plugin's version)
     minecraftDir = file('D:/Games/.minecraft')   // if your .minecraft is not in the usual place
     loaderApi = false                            // compile against the Loader core only (a mod made of mixins only)
     installDir = file('D:/Games/.steinclient')   // the Stein installation runClient starts (default: found for you)
