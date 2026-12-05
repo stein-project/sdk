@@ -5,7 +5,7 @@ readable names, built by the Stein SDK. It is a test, not an example to copy —
 [`examples/damage-indicator`](../../examples/damage-indicator) and the [template](../../template) for that.
 
 Once you join a server it runs a sequence of steps, one every half second: items given with `/give`, armour put on and
-taken off, items moved with the inventory closed and open, a click cancelled by `onWindowClick`, raycasts (plain and
+taken off, items moved with the inventory closed and open, a click cancelled by `WindowClick`, raycasts (plain and
 with `Targeting.query`), a manual hit, damage to you and to a summoned villager, `ModConfig`, `Secrets`, `Lang`,
 `Relations`, `Server`, `Account`, `Tasks`, `Http`, Panel options, Java 25 language features, and drawing with `Render`,
 `WorldRender` and `Mesh`. Each check is logged as `[apitest] OK ...` or `[apitest] FAILED ...` in `logs/latest.log`, and

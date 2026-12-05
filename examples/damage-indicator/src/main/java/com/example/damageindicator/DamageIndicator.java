@@ -15,12 +15,17 @@ import dev.xavier.stein.loader.api.ModConfig;
 import dev.xavier.stein.loader.api.ModContext;
 import dev.xavier.stein.loader.api.Option;
 import dev.xavier.stein.loader.api.Page;
-import dev.xavier.stein.loader.api.Render;
 import dev.xavier.stein.loader.api.Screens;
 import dev.xavier.stein.loader.api.SteinMod;
 import dev.xavier.stein.loader.api.WorldRender;
+import dev.xavier.stein.loader.api.draw.WorldDraw;
+import dev.xavier.stein.loader.api.event.ClientTick;
+import dev.xavier.stein.loader.api.event.Events;
+import dev.xavier.stein.loader.api.event.GameStarted;
+import dev.xavier.stein.loader.api.event.HealthChanged;
+import dev.xavier.stein.loader.api.helpers.Colors;
 
-import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityLivingBase;
 
 import java.util.ArrayList;
 import java.util.Iterator;
@@ -30,14 +35,19 @@ import java.util.List;
  * Example mod for the Stein Loader API (experimental).
  *
  * <ul>
- *   <li><b>Damage numbers</b> over any entity that loses health ({@code onHealthChanged}), drawn in
- *       the world ({@code onRenderWorld}) like a nametag, rising and fading.
+ *   <li><b>Damage numbers</b> over any entity that loses health ({@link HealthChanged}), drawn in
+ *       the world ({@link WorldDraw}) like a nametag, rising and fading.
  *   <li><b>Last hit you took</b>, as a HUD element the player moves and scales ({@link
  *       LastHitElement}).
- *   <li>A <b>key</b> that turns the numbers on and off ({@code Keys}, {@code Chat.actionBar}).
+ *   <li>A <b>key</b> that turns the numbers on and off ({@link ClientTick}, {@code Keys}, {@code
+ *       Chat.actionBar}).
  *   <li>A <b>Panel page</b> with a toggle, a colour, a slider and a key picker; settings saved by
  *       the Loader ({@code ModConfig}).
  * </ul>
+ *
+ * <p>The constructor registers everything: typed events with {@link Events#on}, the drawing with
+ * {@link WorldDraw#register}. Nothing runs before the game fires them, and all of it runs on the
+ * game thread.
  */
 public final class DamageIndicator implements SteinMod {
 
@@ -64,27 +74,27 @@ public final class DamageIndicator implements SteinMod {
     static long lastDamageAt;
     private boolean keyWasDown;
 
-    // --- setup ---
-
-    @Override
-    public void afterStartGame() {
-        config = settings.get();
-        Hud.register(new LastHitElement());
+    public DamageIndicator() {
+        Events.on(
+                GameStarted.class,
+                e -> {
+                    config = settings.get();
+                    Hud.register(new LastHitElement());
+                });
+        Events.on(HealthChanged.class, this::addHit);
+        // After the translucent layer: the world is drawn, the hand and the HUD are not yet.
+        WorldDraw.register(WorldDraw.Layer.AFTER_TRANSLUCENT, this::drawHits);
+        Events.on(ClientTick.End.class, e -> checkToggleKey());
     }
 
     // --- damage ---
 
-    @Override
-    public void onHealthChanged(
-            Object entity,
-            float oldHealth,
-            float newHealth,
-            float oldAbsorption,
-            float newAbsorption) {
-        float damage = (oldHealth + oldAbsorption) - (newHealth + newAbsorption);
+    private void addHit(HealthChanged e) {
+        float damage = (e.oldHealth() + e.oldAbsorption()) - (e.newHealth() + e.newAbsorption());
         if (damage <= 0) {
             return; // healing
         }
+        EntityLivingBase entity = e.entity();
         if (entity == Entities.self()) {
             lastDamage = damage;
             lastDamageAt = System.currentTimeMillis();
@@ -93,28 +103,26 @@ public final class DamageIndicator implements SteinMod {
         if (!config.numbers) {
             return;
         }
-        Entity e = (Entity) entity;
         String text =
                 damage == Math.rint(damage)
                         ? String.valueOf((int) damage)
                         : String.format("%.1f", damage);
         hits.add(
                 new Hit(
-                        e.posX,
-                        e.posY + e.height + 0.5,
-                        e.posZ,
+                        entity.posX,
+                        entity.posY + entity.height + 0.5,
+                        entity.posZ,
                         "-" + text + " ❤",
                         System.currentTimeMillis()));
     }
 
-    @Override
-    public void onRenderWorld(float partialTicks) {
+    private void drawHits(float partialTicks) {
         if (hits.isEmpty()) {
             return;
         }
         long now = System.currentTimeMillis();
         long life = (long) (config.seconds * 1000);
-        int rgb = Option.rgb(config.color) | 0xFF000000;
+        int rgb = Colors.rgb(config.color) | 0xFF000000;
 
         // Through walls: the numbers must never hide behind blocks.
         WorldRender.throughWalls(
@@ -134,7 +142,7 @@ public final class DamageIndicator implements SteinMod {
                                 h.y() + age * 0.5,
                                 h.z(),
                                 1.2F,
-                                Render.alpha(rgb, fade),
+                                Colors.alpha(rgb, fade),
                                 false);
                     }
                 });
@@ -142,8 +150,7 @@ public final class DamageIndicator implements SteinMod {
 
     // --- the toggle key ---
 
-    @Override
-    public void onTickEnd() {
+    private void checkToggleKey() {
         // Only in the world (no screen open), once per press.
         boolean down = config.toggleKey != 0 && !Screens.isOpen() && Keys.isDown(config.toggleKey);
         if (down && !keyWasDown) {

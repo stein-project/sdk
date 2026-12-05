@@ -1,0 +1,10 @@
+{
+  "id": "mixinerrors",
+  "name": "Mixin Errors",
+  "version": "1.0.0",
+  "author": "Stein SDK tests",
+  "description": "Mixins with mistakes: the SDK build must refuse every one of them, with a clear message.",
+  "entry": "com.example.mixinerrors.MixinErrors",
+  "loader": "0.2.0",
+  "mixins": ["mixinerrors.mixins.json"]
+}

@@ -10,8 +10,8 @@ package com.example.damageindicator;
 import dev.xavier.stein.loader.api.Entities;
 import dev.xavier.stein.loader.api.HudElement;
 import dev.xavier.stein.loader.api.HudPlacement;
-import dev.xavier.stein.loader.api.Option;
 import dev.xavier.stein.loader.api.Render;
+import dev.xavier.stein.loader.api.helpers.Colors;
 
 /**
  * "-3.5 ❤ (14/20)": the last hit you took, for three seconds. The player moves and scales it in the
@@ -45,7 +45,7 @@ final class LastHitElement implements HudElement {
         int hp = self == null ? 20 : Math.round(Entities.health(self));
         int max = self == null ? 20 : Math.round(Entities.maxHealth(self));
         text =
-                Option.fmt(DamageIndicator.config.color)
+                Colors.fmt(DamageIndicator.config.color)
                         + String.format("-%.1f ❤", dmg)
                         + " §7("
                         + hp

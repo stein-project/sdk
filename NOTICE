@@ -20,6 +20,19 @@ Third-party software
 ASM (https://asm.ow2.io) - shipped inside stein-sdk.jar
   Copyright (c) 2000-2011 INRIA, France Telecom. BSD 3-Clause License (tools/asm-license.txt).
 
+Mixin (https://github.com/SpongePowered/Mixin), as net.fabricmc:sponge-mixin - shipped inside stein-sdk.jar
+  (sponge-mixin.jar and its sources), for compiling mods' mixins. Copyright (c) SpongePowered and contributors.
+  MIT License.
+
+MixinExtras (https://github.com/LlamaLad7/MixinExtras) - shipped inside stein-sdk.jar (mixinextras-common.jar and its
+  sources), for compiling mods' mixins. Copyright (c) 2022 LlamaLad7. MIT License.
+
+ASM (https://asm.ow2.io) - also shipped inside stein-sdk.jar as asm.jar, for compiling mods' mixins (same licence as
+  above).
+
+Vineflower (https://github.com/Vineflower/vineflower) - not shipped: "stein-sdk sources" (genSources) downloads it
+  from Maven Central on the developer's machine to decompile their own game for reading. Apache License 2.0.
+
 Gradle Wrapper (https://gradle.org) - the repository root, template/ and examples/
   Apache License 2.0.
 

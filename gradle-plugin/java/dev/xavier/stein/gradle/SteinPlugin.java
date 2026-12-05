@@ -39,7 +39,9 @@ import java.util.concurrent.Callable;
  *       readable names, with the "access" from steinmod.json, the API and the game's libraries) and
  *       the jars in libs/. Resolved only when someone asks — compileJava or the IDE on import; if
  *       the setup has not been done yet, it is done there (once per machine);
- *   <li>steinSetup, steinmod (in assemble, and therefore in build) and installMod.
+ *   <li>steinSetup, steinmod (in assemble, and therefore in build) and installMod;
+ *   <li>runClient and debugClient (the game with Stein and this mod, {@link SteinRuns}), genSources
+ *       (the game decompiled for the IDE) and genIntellijRuns / genEclipseRuns.
  * </ul>
  *
  * <p>The plain Java jar is turned off: with readable names it does not run in the game, and next to
@@ -67,6 +69,66 @@ public class SteinPlugin implements Plugin<Project> {
         project.getTasks().named("assemble", t -> t.dependsOn(pack));
         project.getTasks().named(JavaPlugin.JAR_TASK_NAME, t -> t.setEnabled(false));
         registerInstall(project, stein, pack);
+        SteinRuns.register(project, stein, sdkJar, javaExe, pack);
+        registerSources(project, stein, sdkJar, javaExe, setup);
+        registerIdeRuns(project);
+        EclipseSources.configure(project);
+    }
+
+    /** genSources: the game decompiled for the IDE (SteinSources). */
+    private static void registerSources(
+            Project project,
+            SteinExtension stein,
+            Provider<RegularFile> sdkJar,
+            Provider<RegularFile> javaExe,
+            TaskProvider<SteinSetup> setup) {
+        project.getTasks()
+                .register(
+                        "genSources",
+                        SteinSources.class,
+                        t -> {
+                            t.getSdkJar().set(sdkJar);
+                            t.getJavaExecutable().set(javaExe);
+                            t.getSdkHome().set(stein.getSdkHome());
+                            t.getForce()
+                                    .set(
+                                            project.getProviders()
+                                                    .gradleProperty("stein.force")
+                                                    .map(Boolean::parseBoolean)
+                                                    .orElse(false));
+                            t.dependsOn(setup);
+                        });
+    }
+
+    /** genIntellijRuns and genEclipseRuns (SteinIdeRuns). */
+    private static void registerIdeRuns(Project project) {
+        String relative =
+                project.getRootDir()
+                        .toPath()
+                        .relativize(project.getProjectDir().toPath())
+                        .toString()
+                        .replace(File.separatorChar, '/');
+        for (String ide : List.of("intellij", "eclipse")) {
+            String name = ide.equals("intellij") ? "genIntellijRuns" : "genEclipseRuns";
+            project.getTasks()
+                    .register(
+                            name,
+                            SteinIdeRuns.class,
+                            t -> {
+                                t.setDescription(
+                                        "Writes "
+                                                + (ide.equals("intellij")
+                                                        ? "IntelliJ IDEA"
+                                                        : "Eclipse")
+                                                + " run configurations for runClient and"
+                                                + " debugClient.");
+                                t.getIde().set(ide);
+                                t.getProjectName().set(project.getName());
+                                t.getProjectPath().set(relative);
+                                t.getRootDir().set(project.getRootDir());
+                                t.getProjectDir().set(project.getProjectDir());
+                            });
+        }
     }
 
     /** The {@code stein { }} block, with its conventions. */
@@ -262,6 +324,7 @@ public class SteinPlugin implements Plugin<Project> {
                 RegularFile javaFile = javaExe.get();
                 Directory home = stein.getSdkHome().get();
                 Directory mc = stein.getMinecraftDir().getOrNull();
+                boolean coreOnly = !stein.getLoaderApi().getOrElse(true);
                 cached =
                         providers
                                 .of(
@@ -272,6 +335,7 @@ public class SteinPlugin implements Plugin<Project> {
                                             s.getParameters().getSdkHome().set(home);
                                             s.getParameters().getMinecraftDir().set(mc);
                                             s.getParameters().getProjectDir().set(projectDir);
+                                            s.getParameters().getCoreOnly().set(coreOnly);
                                         })
                                 .get();
             }
