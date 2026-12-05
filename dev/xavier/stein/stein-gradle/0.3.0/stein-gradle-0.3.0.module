@@ -1,0 +1,80 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "dev.xavier.stein",
+    "module": "stein-gradle",
+    "version": "0.3.0",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "9.8.0"
+    }
+  },
+  "variants": [
+    {
+      "name": "apiElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.version": 17,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-api"
+      },
+      "files": [
+        {
+          "name": "stein-gradle-0.3.0.jar",
+          "url": "stein-gradle-0.3.0.jar",
+          "size": 45729,
+          "sha512": "075a76cc4e57800ef23384f9a6a9a3215ac7dc649d35619e7ef7e6b1c1c3547205b4c42683199083f19a261a5fd29d166aea20dcf2cf5e3f9776f75eb01e2c11",
+          "sha256": "df6f9175a1e0c4cefae8fe4a165dad987c8e8da713f3fc0a8633007ce64da6e9",
+          "sha1": "90e9e690cc459fcf37a4d3541758f5cd2f6db07c",
+          "md5": "2b2e409891e60b7b13e5d4037bd4925e"
+        }
+      ]
+    },
+    {
+      "name": "runtimeElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.version": 17,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "stein-gradle-0.3.0.jar",
+          "url": "stein-gradle-0.3.0.jar",
+          "size": 45729,
+          "sha512": "075a76cc4e57800ef23384f9a6a9a3215ac7dc649d35619e7ef7e6b1c1c3547205b4c42683199083f19a261a5fd29d166aea20dcf2cf5e3f9776f75eb01e2c11",
+          "sha256": "df6f9175a1e0c4cefae8fe4a165dad987c8e8da713f3fc0a8633007ce64da6e9",
+          "sha1": "90e9e690cc459fcf37a4d3541758f5cd2f6db07c",
+          "md5": "2b2e409891e60b7b13e5d4037bd4925e"
+        }
+      ]
+    },
+    {
+      "name": "sourcesElements",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "stein-gradle-0.3.0-sources.jar",
+          "url": "stein-gradle-0.3.0-sources.jar",
+          "size": 25126,
+          "sha512": "055a91905998c81e3de1e68ce9ebba675dd2742bb1f546d2a9ff6ac2839845d6f39a729f4ac58a1ec6bbd24b4f737fe12a0e3df7c37a7bb47e454bce1e8e7087",
+          "sha256": "1bed54b2e02bd90fa01c424083e02be79981aa50a1183a1fc85a5152ad65543e",
+          "sha1": "11b218ee851118f62ffb639b2b079b62cece3211",
+          "md5": "ac088a9510a66517b21b61caf01eab32"
+        }
+      ]
+    }
+  ]
+}
