@@ -577,7 +577,7 @@ Render.Texture map = Render.texture(128, 128);    // your own pixels: map.set(..
 ```
 
 Shapes, text, images from resources, items, player heads, push/translate/scale/rotate, clipping and textures made by the
-mod. The Stein renderer will change underneath (towards Vulkan); code drawing through `Render` keeps working, code calling
+mod. Stein GFX draws it on Vulkan or OpenGL 4.1 alike; code drawing through `Render` works on both, code calling
 OpenGL, `GlStateManager` or `Tessellator` directly will not.
 
 ### Drawing
@@ -725,7 +725,7 @@ release. One index can list one mod or several.
       "file": "MyMod.steinmod",
       "url": "https://github.com/you/my-mod/releases/download/v1.0.0/MyMod.steinmod",
       "sha256": "<sha256 of the file, 64 hex digits>",
-      "loader": "0.1.25",
+      "loader": "0.2.0",
       "description": "One line for the mod list."
     }
   ]
@@ -740,7 +740,7 @@ release. One index can list one mod or several.
 - An official mod with the same `modId` always wins over a third-party one.
 
 The official mods do all of this in their release workflow (for example
-[HUD](https://github.com/Stein-Project/hud): `.github/workflows/release.yml` and
+[HUD](https://github.com/Stein-Project/hud-mod): `.github/workflows/release.yml` and
 `.github/scripts/mod.sh`): push a `v<version>` tag and they build the mod, check the changelog and publish the
 release with its `steinmods.json`. Copy them and change the mod's id and description at the top of the workflow.
 
